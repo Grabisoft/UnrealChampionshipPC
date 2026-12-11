@@ -1,0 +1,27 @@
+UNREAL CHAMPIONSHIP FOR PC
+==========================
+
+1. Extract the WHOLE zip to a folder (do not run it from inside the zip).
+2. Run Setup.exe and choose your own disc image of the original Xbox game:
+      Unreal Championship (USA, Europe) (En,Fr,De,Es,It)   .iso or .xiso
+3. Wait 10 to 40 minutes. It is done only once.
+4. Play with "Unreal Championship.exe", which appears next to Setup.exe.
+
+No game content is included. Nothing is installed in Windows.
+If something fails, see files\build\setup_log.txt
+
+
+EN ESPAÑOL
+----------
+
+1. Extraé TODO el zip en una carpeta (no lo ejecutes desde adentro del zip).
+2. Ejecutá Setup.exe y elegí tu propia imagen del juego original de Xbox:
+      Unreal Championship (USA, Europe) (En,Fr,De,Es,It)   .iso o .xiso
+3. Esperá entre 10 y 40 minutos. Se hace una sola vez.
+4. Jugá con "Unreal Championship.exe", que aparece al lado de Setup.exe.
+
+No incluye nada del juego ni instala nada en Windows.
+Si algo falla, mirá files\build\setup_log.txt
+
+
+Recomp by GrabiSoft - 2026 - grabisoftnet.com

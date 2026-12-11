@@ -1,0 +1,18 @@
+# Game content: never commit anything from the disc
+*.iso
+*.xiso
+extracted/
+game_files/
+*.xbe
+**/gen/
+build/
+__pycache__/
+ref/
+assets/
+play_log*.txt
+*.log
+XEMU/
+test_log*.txt
+
+# Made on this PC with the icon from the player's disc: not shared.
+/Unreal Championship.exe

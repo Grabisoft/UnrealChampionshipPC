@@ -1,0 +1,266 @@
+[
+ {
+  "start": "0x002A725C",
+  "note": "CRT x87 table target: fstp st0; fstp st0; fldz; ret (disasm started at +2). Unresolved ICALL froze the player in combat."
+ },
+ {
+  "start": "0x002A7263",
+  "note": "CRT x87: fstp st0; fstp st0; fld1; ret"
+ },
+ {
+  "start": "0x002A72FE",
+  "note": "CRT x87 table target: pop2, load indefinite NaN, set error class"
+ },
+ {
+  "start": "0x002A7645",
+  "note": "x87 table target"
+ },
+ {
+  "start": "0x000301D0",
+  "note": "immediate at 0x44d84"
+ },
+ {
+  "start": "0x000301E0",
+  "note": "immediate at 0x44e34"
+ },
+ {
+  "start": "0x000301F0",
+  "note": "immediate at 0x44ee4"
+ },
+ {
+  "start": "0x00030200",
+  "note": "immediate at 0x44f94"
+ },
+ {
+  "start": "0x0004BA60",
+  "note": "immediate at 0x4c2e2"
+ },
+ {
+  "start": "0x00073860",
+  "note": "gap"
+ },
+ {
+  "start": "0x0008E990",
+  "note": "gap"
+ },
+ {
+  "start": "0x0008EA50",
+  "note": "immediate at 0x8eaa4"
+ },
+ {
+  "start": "0x000A88A0",
+  "note": "immediate at 0xa88f4"
+ },
+ {
+  "start": "0x000AC400",
+  "note": "immediate at 0xac454"
+ },
+ {
+  "start": "0x000ADB70",
+  "note": "immediate at 0xadbe4"
+ },
+ {
+  "start": "0x000B1520",
+  "note": "immediate at 0xb1b14"
+ },
+ {
+  "start": "0x000B15C0",
+  "note": "immediate at 0xb4a84"
+ },
+ {
+  "start": "0x000CC870",
+  "note": "immediate at 0xcc8c4"
+ },
+ {
+  "start": "0x000D0B50",
+  "note": "immediate at 0xd11c4"
+ },
+ {
+  "start": "0x000EB950",
+  "note": "immediate at 0xeba34"
+ },
+ {
+  "start": "0x000FB9F0",
+  "note": "gap"
+ },
+ {
+  "start": "0x000FC7D0",
+  "note": "immediate at 0xfc8e4"
+ },
+ {
+  "start": "0x000FDF10",
+  "note": "immediate at 0xfdf64"
+ },
+ {
+  "start": "0x0010D5C0",
+  "note": "immediate at 0x10d614"
+ },
+ {
+  "start": "0x0010DD70",
+  "note": "gap"
+ },
+ {
+  "start": "0x001161C0",
+  "note": "immediate at 0x1162c4"
+ },
+ {
+  "start": "0x001174E0",
+  "note": "immediate at 0x117534"
+ },
+ {
+  "start": "0x0011DDF0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0011DEB0",
+  "note": "immediate at 0x11df04"
+ },
+ {
+  "start": "0x001342C0",
+  "note": "immediate at 0x134314"
+ },
+ {
+  "start": "0x00142DF0",
+  "note": "gap"
+ },
+ {
+  "start": "0x00142ED0",
+  "note": "immediate at 0x142f24"
+ },
+ {
+  "start": "0x0015DF00",
+  "note": "immediate at 0x15e224"
+ },
+ {
+  "start": "0x0016E450",
+  "note": "immediate at 0x16e5c4"
+ },
+ {
+  "start": "0x001C8310",
+  "note": "gap"
+ },
+ {
+  "start": "0x001C8460",
+  "note": "immediate at 0x1c8574"
+ },
+ {
+  "start": "0x001DEB80",
+  "note": "gap"
+ },
+ {
+  "start": "0x001DFD50",
+  "note": "immediate at 0x1dfe84"
+ },
+ {
+  "start": "0x0020AEA0",
+  "note": "immediate at 0x20aef4"
+ },
+ {
+  "start": "0x0020C670",
+  "note": "immediate at 0x20c994"
+ },
+ {
+  "start": "0x0020CA40",
+  "note": "immediate at 0x20cb04"
+ },
+ {
+  "start": "0x0020CCD0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0020CE30",
+  "note": "immediate at 0x20d144"
+ },
+ {
+  "start": "0x0020CF00",
+  "note": "immediate at 0x20d004"
+ },
+ {
+  "start": "0x0022B280",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022B3C0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022BBA0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022BCA0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022BDB0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022BE40",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022C180",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022C670",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022D280",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022D5E0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022DAC0",
+  "note": "gap"
+ },
+ {
+  "start": "0x0022DB40",
+  "note": "gap"
+ },
+ {
+  "start": "0x00238800",
+  "note": "gap"
+ },
+ {
+  "start": "0x002389A0",
+  "note": "gap"
+ },
+ {
+  "start": "0x00238BC0",
+  "note": "gap"
+ },
+ {
+  "start": "0x00238D60",
+  "note": "gap"
+ },
+ {
+  "start": "0x002C5820",
+  "note": "immediate at 0x2bb9aa"
+ },
+ {
+  "start": "0x002C5850",
+  "note": "immediate at 0x2c225a"
+ },
+ {
+  "start": "0x002C58C0",
+  "note": "immediate at 0x2c235a"
+ },
+ {
+  "start": "0x002C58E0",
+  "note": "immediate at 0x2c249a"
+ },
+ {
+  "start": "0x002C5900",
+  "note": "immediate at 0x2c243a"
+ },
+ {
+  "start": "0x002C5AA0",
+  "note": "immediate at 0x2c4cda"
+ }
+]
