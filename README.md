@@ -44,7 +44,8 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 | Image | A full disc dump (about 7 GB), or a smaller `.xiso` with only the game's files |
 | Does **not** work | *Unreal Championship 2: The Liandri Conflict*, other regional versions with a different program, zipped images |
 
-The setup checks the image before it starts, and tells you if it is not the right one.
+The file name and folder do not matter: you pick the file yourself. The setup checks what is inside the image
+before it starts, and tells you if it is not the right one.
 Please do not ask for disc images here.
 
 ## Install
@@ -133,7 +134,8 @@ the release zip together. [STATUS.md](STATUS.md) is the engineering log: hooks, 
 
 **Unreal Championship** de la primera Xbox, funcionando como un programa nativo de Windows. No es un emulador y
 **no incluye nada del juego**: hace falta tu propia imagen del disco, *Unreal Championship (USA, Europe)
-(En,Fr,De,Es,It)*, en `.iso` o `.xiso`.
+(En,Fr,De,Es,It)*, en `.iso` o `.xiso`. El nombre del archivo y la carpeta no importan: el instalador revisa lo
+que tiene adentro.
 
 1. Bajá el zip de [Releases](../../releases) y extraelo entero en una carpeta.
 2. Ejecutá **`Setup.exe`** y elegí tu ISO.
