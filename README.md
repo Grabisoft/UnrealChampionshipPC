@@ -7,6 +7,12 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 > **No game content is included, here or in the releases.** You need your own copy of the game. The setup
 > reads your disc image, and everything that comes from the game is created on your PC and stays there.
 
+## Quick start
+
+1. Download **[UnrealChampionshipPC-1.0.0.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
+3. When it finishes, play with **Unreal Championship.exe**.
+
 [En español](#en-español)
 
 ## Features
@@ -17,6 +23,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 - **Mouse and keyboard:** real mouse aim, with sensitivity and inverted Y; weapons on the number keys and
   the wheel, and every action on the key you choose.
 - **Controllers:** Xbox and PlayStation 4/5, by USB or Bluetooth, detected on their own.
+- **Ragdoll bodies** with Karma physics, as on the Xbox.
 - **Skip the intro videos** and go straight to the title screen.
 - **Single player and bots** on all 29 maps of the disc.
 - **LAN play (System Link)** *(experimental)*: matches between PCs of the same network.
