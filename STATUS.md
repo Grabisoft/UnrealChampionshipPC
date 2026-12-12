@@ -598,3 +598,23 @@ is that partition's directory. Now: lookups find Male2/Female2/Bot2, "KARMA: ASS
 ragdolls counted, and the body falls and slides with physics before the de-res (frames checked).
 Debug: RECOMP_UC_RAGDOLL_LOG=1 ([RAG] lines), RECOMP_DIRLOG=1 ([DIR] opens and listings).
 - Release candidate (rel8, c118489): clean install 6.5 min; installed game: DM-Antalus and BR-Anubis 90 s at 60 fps, ragdoll skeletons found (Alien2, Female2, Jugg2). Waiting for the user's check of ragdolls, mouse, keys, manual and pad before publishing.
+
+## 2026-12-11 (17): PUBLISHED 1.0.0
+
+- Public repository https://github.com/Grabisoft/UnrealChampionshipPC (fresh history, author GrabiSoft with the
+  account's noreply e-mail; built from this tree with git archive + the toolkit gitlink 343b6d8).
+- Release v1.0.0 https://github.com/Grabisoft/UnrealChampionshipPC/releases/tag/v1.0.0 with
+  UnrealChampionshipPC-1.0.0.zip (95 MB, SHA-256 7f3847e0a34433bd0252a70b46ee5ed6488ca417d5fe5c8b8dfb9446a66d582e),
+  downloaded back and checked. The zip has Setup.exe and the bundled compiler/Python; the game itself is built on
+  the player's PC from their disc (shipping it compiled would be distributing the game's code).
+- To publish changes: commit here, then copy the changed files into a clone of the public repository and push.
+
+## 2026-12-11 (18): 1.0.1 — Tab and the pad's Scoreboard / Stats / Taunts on the keyboard
+
+- The Keys tab refused Tab: it was not in KEY_VK (kept as the pad's Back button) and Tk's Tab also moved the focus.
+  Tab can now be given to any action (the capture returns "break").
+- New actions, the commands of the pad buttons in the game's DefUser.ini (manual page 8): Scoreboard = ShowScores
+  (Black, default Tab), Stats = ShowPersonalStats (White, default Q), Taunts / orders = VoiceMenu (Y, default T; V is
+  the menus' Y). Checked with RECOMP_UC_KEYTEST: Tab opens and closes the scoreboard, Q the statistics; T runs
+  xPlayer.VoiceMenu, which in deathmatch is an automatic taunt (voice) and in team games opens the orders menu, as on
+  the Xbox. Back (voice channels) is online only: not offered. The default DefUser.ini has Tab=type (unused).

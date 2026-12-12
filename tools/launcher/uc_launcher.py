@@ -136,19 +136,23 @@ KEY_ACTIONS = [(f"weapon{n}", f"Weapon {n}", f"SwitchWeapon {n}", str(n % 10)) f
     ("prev", "Previous weapon", "PrevWeapon", "MouseWheelUp"),
     ("use", "Use / activate", "Use", "E"),
     ("throw", "Throw weapon", "ThrowWeapon", "G"),
-    ("scores", "Show scores", "ShowScores", ""),
+    # The pad's own commands (manual, page 8): Black = Scoreboard, White = Stats, Y = Taunts / orders.
+    ("scores", "Scoreboard", "ShowScores", "Tab"),
+    ("stats", "Stats", "ShowPersonalStats", "Q"),
+    ("taunt", "Taunts / orders", "VoiceMenu", "T"),
 ]
 # Crouching is not offered: Unreal Championship's characters cannot crouch (xPawn.bCanCrouch is off on
 # the Xbox, and "set" is not allowed to turn it on).
 KEY_COMMANDS = {cmd.lower() for _, _, cmd, _ in KEY_ACTIONS} | {"duck"}
 # The game's key name -> Windows virtual key, or "wheel"/"middle". W A S D, Space, the mouse buttons,
-# Enter, Esc, Tab, arrows and the F keys stay as they are (movement, jump, fire, menus, F1/F9/F11).
+# Enter, Esc, arrows and the F keys stay as they are (movement, jump, fire, menus, F1/F9/F11).
+# Tab is the pad's Back button until an action takes it (Tab = Show scores, as on a PC Unreal).
 KEY_VK = {**{c: hex(ord(c)) for c in "BCEFGHIJKLMNOPQRTUVXYZ0123456789"},
-          "Ctrl": hex(0x11), "Shift": hex(0x10), "Alt": hex(0x12), "CapsLock": hex(0x14),
+          "Tab": hex(0x09), "Ctrl": hex(0x11), "Shift": hex(0x10), "Alt": hex(0x12), "CapsLock": hex(0x14),
           "MouseWheelUp": "wheel", "MouseWheelDown": "wheel", "MiddleMouse": "middle"}
 KEY_SHOW = {"MouseWheelUp": "Wheel up", "MouseWheelDown": "Wheel down", "MiddleMouse": "Middle button"}
 TK_KEYS = {"Control_L": "Ctrl", "Control_R": "Ctrl", "Shift_L": "Shift", "Shift_R": "Shift", "Alt_L": "Alt",
-           "Alt_R": "Alt", "Caps_Lock": "CapsLock"}
+           "Alt_R": "Alt", "Caps_Lock": "CapsLock", "Tab": "Tab", "ISO_Left_Tab": "Tab"}
 
 
 class Settings:
@@ -838,9 +842,11 @@ class Launcher(tk.Tk):
         def capture(row):
             state["wait"] = row
             refresh()
-            self.bind("<Key>", lambda ev: done(
-                None if ev.keysym == "Escape" else "" if ev.keysym == "BackSpace" else
-                TK_KEYS.get(ev.keysym, ev.keysym.upper() if ev.keysym.upper() in KEY_VK else None)))
+            def key(ev):
+                done(None if ev.keysym == "Escape" else "" if ev.keysym == "BackSpace" else
+                     TK_KEYS.get(ev.keysym, ev.keysym.upper() if ev.keysym.upper() in KEY_VK else None))
+                return "break"                  # Tab must not also move the focus
+            self.bind("<Key>", key)
             self.bind("<MouseWheel>", lambda ev: done("MouseWheelUp" if ev.delta > 0 else "MouseWheelDown"))
             self.bind("<Button-2>", lambda ev: done("MiddleMouse"))
             self.help.set("Press the key for this action (or turn the mouse wheel). Esc or B cancels, Backspace clears.")

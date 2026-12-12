@@ -30,7 +30,7 @@ LLVM_BIN = ("clang.exe", "clang-22.exe", "ld.lld.exe", "llvm-ar.exe", "llvm-wind
             "libc++.dll", "libunwind.dll", "libffi-8.dll", "zlib1.dll", "libwinpthread-1.dll", "x86_64-w64-windows-gnu.cfg",
             "x86_64-w64-mingw32.cfg", "mingw32-common.cfg", "x86_64-pc-windows-gnu.cfg")
 # The sources that go in: everything git tracks here, less the test and release tools.
-SKIP = ("STATUS.md", "Launcher.cmd", "Play.cmd", "tools/drive.ps1", "tools/play.ps1", "tools/watch.ps1", "tools/vpad.py",
+SKIP = ("STATUS.md", "HANDOFF.md", "CLAUDE.md", "Launcher.cmd", "Play.cmd", "tools/drive.ps1", "tools/play.ps1", "tools/watch.ps1", "tools/vpad.py",
         "tools/lan2.py", "tools/stacks.py", "tools/ramdump.py", "tools/xemu_ref.py", "tools/view_shift.py", "tools/xbe_info.py",
         "tools/test_", "tools/release/", "scripts/patch_relaunch.py", "patches/", ".git")
 TOOLKIT = ("src", "include", "templates", "LICENSES", "LICENSE", "NOTICE", "CONTRIBUTORS.md", "README.md", "CMakeLists.txt", "cmake",

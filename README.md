@@ -9,7 +9,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 
 ## Quick start
 
-1. Download **[UnrealChampionshipPC-1.0.0.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+1. Download **[UnrealChampionshipPC-1.0.1.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
 2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
 3. When it finishes, play with **Unreal Championship.exe**.
 
@@ -49,7 +49,7 @@ Please do not ask for disc images here.
 
 ## Install
 
-1. Download `UnrealChampionshipPC-1.0.0.zip` from [Releases](../../releases).
+1. Download `UnrealChampionshipPC-1.0.1.zip` from [Releases](../../releases).
 2. Extract the **whole** zip to a folder of its own (not `Program Files`).
 3. Run **`Setup.exe`** and choose your disc image.
 4. Wait: it copies the game's files, translates the game and compiles it on your PC. This takes from 10 to
@@ -77,6 +77,9 @@ To uninstall, delete the folder. Saves and settings are in `%LOCALAPPDATA%\xboxr
 | Next / previous weapon | Mouse wheel down / up |
 | Use, activate switches | E |
 | Throw weapon | G |
+| Scoreboard | Tab |
+| Stats | Q |
+| Taunts / orders (orders in team games) | T |
 | Start / menu | Enter or Esc |
 | Menu buttons A / B / X / Y | Z / X / C / V (or Enter for A) |
 | Free the mouse | F9 |
