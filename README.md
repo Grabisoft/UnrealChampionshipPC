@@ -9,7 +9,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 
 ## Quick start
 
-1. Download **[UnrealChampionshipPC-1.0.1.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+1. Download **[UnrealChampionshipPC-1.0.2.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
 2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
 3. When it finishes, play with **Unreal Championship.exe**.
 
@@ -23,6 +23,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 - **Mouse and keyboard:** real mouse aim, with sensitivity and inverted Y; weapons on the number keys and
   the wheel, and every action on the key you choose.
 - **Controllers:** Xbox and PlayStation 4/5, by USB or Bluetooth, detected on their own.
+- **Split screen for up to 4 players** on one PC, each view at the full picture quality you choose.
 - **Ragdoll bodies** with Karma physics, as on the Xbox.
 - **Skip the intro videos** and go straight to the title screen.
 - **Single player and bots** on all 29 maps of the disc.
@@ -50,7 +51,7 @@ Please do not ask for disc images here.
 
 ## Install
 
-1. Download `UnrealChampionshipPC-1.0.1.zip` from [Releases](../../releases).
+1. Download `UnrealChampionshipPC-1.0.2.zip` from [Releases](../../releases).
 2. Extract the **whole** zip to a folder of its own (not `Program Files`).
 3. Run **`Setup.exe`** and choose your disc image.
 4. Wait: it copies the game's files, translates the game and compiles it on your PC. This takes from 10 to
@@ -95,6 +96,18 @@ turns the pages, the triggers or right stick zoom, the left stick moves the page
 launcher's **Keys** tab (click an action, press its key), and the mouse sensitivity in **Controls**.
 Unreal Championship has no crouch: its characters cannot crouch on the Xbox either.
 
+## Split screen (2 to 4 players)
+
+Start a match from **Instant Action**. Any other player presses **START** on their own controller, picks a
+profile with **A** and presses fire to join: the screen splits in two, three or four. Each map allows its own
+number of players, as on the Xbox. Every view is drawn at the resolution and filters set in the launcher.
+
+To play with **mouse and keyboard as player 1** and friends on controllers, set *Controls → Split screen players*
+to *Mouse + keyboard is player 1*: the controllers become players 2, 3 and 4.
+
+Two players run at a full 60 fps. With four, the frame rate can drop below 60 on slower processors (the
+picture quality setting does not change that).
+
 ## LAN play
 
 Turn on *Game → LAN play* in the launcher on each PC, allow the game in the Windows firewall (UDP 30740),
@@ -136,6 +149,9 @@ the release zip together. [STATUS.md](STATUS.md) is the engineering log: hooks, 
 **no incluye nada del juego**: hace falta tu propia imagen del disco, *Unreal Championship (USA, Europe)
 (En,Fr,De,Es,It)*, en `.iso` o `.xiso`. El nombre del archivo y la carpeta no importan: el instalador revisa lo
 que tiene adentro.
+
+Pantalla dividida de 2 a 4 jugadores: en una partida de *Instant Action*, otro jugador aprieta **START** en su
+control. Para jugar con mouse y teclado y que tus amigos usen los controles: *Controls → Split screen players*.
 
 1. Bajá el zip de [Releases](../../releases) y extraelo entero en una carpeta.
 2. Ejecutá **`Setup.exe`** y elegí tu ISO.

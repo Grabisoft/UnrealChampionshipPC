@@ -117,6 +117,9 @@ CONTROLS = [
      "Moving the mouse forward looks down instead of up."),
     ("launcher", "pad", "Controllers", [("1", "Auto"), ("2", "All (Xbox + PlayStation)"), ("0", "Xbox only")], "1",
      "Xbox pads (XInput) and PlayStation 4/5 pads (USB or Bluetooth) are detected automatically. Auto: a PlayStation pad that Steam or DS4Windows already shows as an Xbox pad is not counted twice."),
+    ("launcher", "pads_from", "Split screen players", [("1", "Pads are players 1-4"), ("2", "Mouse + keyboard is player 1")], "1",
+     "Up to 4 players on one screen: in a match (Instant Action), another player presses START on their own controller to join. "
+     "\"Mouse + keyboard is player 1\": the controllers become players 2, 3 and 4, so a friend with a pad can join a mouse player."),
 ]
 GAME = [
     ("launcher", "lan", "LAN play (System Link)", [("0", "Off"), ("1", "On")], "0",
@@ -1223,6 +1226,10 @@ class Launcher(tk.Tk):
             "RECOMP_UC_MOUSE_SENS": g("mouse_sens", "1.00"),
             "RECOMP_UC_MOUSE_INVERT": g("mouse_invert", "0"),
             "RECOMP_PS_PADS": g("pad", "1") if g("pad", "1") in ("0", "1", "2") else "1",
+            # Four controllers on the console's ports, as with four pads plugged in: the game's split screen
+            # (another player presses START in a match) needs the others there. Without, only player 1 had one.
+            "RECOMP_USB_PADS": "4",
+            "RECOMP_PADS_FROM": "2" if g("pads_from", "1") == "2" and g("mkb", "1") == "1" else "1",
             "RECOMP_WINDOW_SCALE": g("window_scale", "2"),
             "RECOMP_FULLSCREEN": "1" if g("display", "borderless") == "borderless" else "0",
             "RECOMP_CRT": g("crt", "off"),

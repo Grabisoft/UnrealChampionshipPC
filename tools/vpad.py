@@ -30,30 +30,32 @@ BASE_ENV = dict(RECOMP_EXT_VMA="1", RECOMP_AC97_READY="1", RECOMP_PB_EXEC="1", R
                 RECOMP_VPAD="1", RECOMP_LOG="test_log.txt")
 
 
-class Game:
-    def __init__(self, page=None, name=None, **env):
-        """name: a second instance at the same time (its own pad, log, TEMP)."""
-        running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq uc_recomp.exe", "/NH"], capture_output=True, text=True).stdout
-        if "uc_recomp.exe" in running and not name:
-            raise SystemExit("uc_recomp.exe is already running (the user's game?): not touching it")
-        pad = "uc_recomp_vpad" + (f"_{name}" if name else "")
-        self.shm = mmap.mmap(-1, 4096, pad)
+# The tests' own save disk (profiles, settings, the Z: cache), so a test never adds profiles to the player's
+# %LOCALAPPDATA%\xboxrecomp (UC_REAL_APPDATA=1, or passing RECOMP_LOCALAPPDATA, opts out).
+TEST_APPDATA = ROOT / "build" / "test_appdata"
+
+
+def test_appdata():
+    """build/test_appdata, with the sound banks already in its cache (as the launcher does for the player):
+    the game copies them on its first boot only, and a test stopped during that copy would leave it silent."""
+    import shutil
+    snd, dst = ROOT / "assets" / "Sounds", TEST_APPDATA / "xboxrecomp" / "Cache" / "Sounds"
+    dst.mkdir(parents=True, exist_ok=True)
+    if snd.is_dir():
+        for f in snd.iterdir():
+            d = dst / f.name
+            if f.name.upper() != "MUSIC.XWB" and (not d.exists() or d.stat().st_size != f.stat().st_size):
+                shutil.copyfile(f, d)
+    return TEST_APPDATA
+
+
+class Pad:
+    """One virtual controller: shared memory the game reads as an XInput pad."""
+    def __init__(self, name):
+        self.shm = mmap.mmap(-1, 4096, name)
         self.packet = 0
         self.state = dict(buttons=0, lt=0, rt=0, lx=0, ly=0, rx=0, ry=0)
         self._write()
-        e = {k: v for k, v in os.environ.items() if not k.startswith("RECOMP_")}
-        e.update(BASE_ENV)
-        if name:
-            tmp = ROOT / "build" / f"tmp_{name}"; tmp.mkdir(parents=True, exist_ok=True)
-            e.update(RECOMP_VPAD_NAME=pad, RECOMP_LOG=f"test_log_{name}.txt", TEMP=str(tmp), TMP=str(tmp))
-        e.update({k: str(v) for k, v in env.items()})
-        if page: e["RECOMP_RELAUNCH_PAGE"] = str((ROOT / page).resolve())
-        cwd = Path(os.environ.get("UC_CWD", str(ROOT)))     # a game installed somewhere else (with UC_EXE)
-        self.log = cwd / e["RECOMP_LOG"]
-        if self.log.exists(): self.log.unlink()
-        self.p = subprocess.Popen([os.environ.get("UC_EXE", str(ROOT / "build/game/uc_recomp.exe"))], cwd=cwd, env=e,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.t0 = time.time()
 
     def _write(self):
         s = self.state; self.packet += 1
@@ -70,6 +72,44 @@ class Game:
     def tap(self, button=0, ms=120, **kw):
         old = dict(self.state)
         self.set(buttons=self.state["buttons"] | button, **kw); time.sleep(ms / 1000); self.set(**old); time.sleep(0.1)
+
+
+class Game:
+    def __init__(self, page=None, name=None, pads=None, **env):
+        """name: a second instance at the same time (its own pad, log, TEMP).
+        pads: how many virtual controllers (1-4); g.pads[n] is player n+1, g.set/tap/rest drive player 1.
+        The game must also plug that many in (RECOMP_USB_PADS, set here when pads > 1)."""
+        running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq uc_recomp.exe", "/NH"], capture_output=True, text=True).stdout
+        if "uc_recomp.exe" in running and not name:
+            raise SystemExit("uc_recomp.exe is already running (the user's game?): not touching it")
+        pad = "uc_recomp_vpad" + (f"_{name}" if name else "")
+        if pads is None: pads = int(os.environ.get("UC_PADS", "1"))     # UC_PADS=4: as the launcher plugs them
+        self.pads = [Pad(pad)] + [Pad(f"{pad}_{n}") for n in range(2, pads + 1)]
+        e = {k: v for k, v in os.environ.items() if not k.startswith("RECOMP_")}
+        e.update(BASE_ENV)
+        if pads > 1: e["RECOMP_USB_PADS"] = str(pads)
+        if "RECOMP_LOCALAPPDATA" not in env and os.environ.get("UC_REAL_APPDATA") != "1":
+            d = str(test_appdata()); e.update(RECOMP_LOCALAPPDATA=d, LOCALAPPDATA=d)
+        if name:
+            tmp = ROOT / "build" / f"tmp_{name}"; tmp.mkdir(parents=True, exist_ok=True)
+            e.update(RECOMP_VPAD_NAME=pad, RECOMP_LOG=f"test_log_{name}.txt", TEMP=str(tmp), TMP=str(tmp))
+        e.update({k: str(v) for k, v in env.items()})
+        if page: e["RECOMP_RELAUNCH_PAGE"] = str((ROOT / page).resolve())
+        cwd = Path(os.environ.get("UC_CWD", str(ROOT)))     # a game installed somewhere else (with UC_EXE)
+        self.log = cwd / e["RECOMP_LOG"]
+        if self.log.exists(): self.log.unlink()
+        self.p = subprocess.Popen([os.environ.get("UC_EXE", str(ROOT / "build/game/uc_recomp.exe"))], cwd=cwd, env=e,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.t0 = time.time()
+
+    @property
+    def state(self): return self.pads[0].state
+
+    def set(self, **kw): self.pads[0].set(**kw)
+
+    def rest(self): self.pads[0].rest()
+
+    def tap(self, button=0, ms=120, **kw): self.pads[0].tap(button, ms, **kw)
 
     def pids(self):
         """This game's process and the ones it relaunched itself into."""

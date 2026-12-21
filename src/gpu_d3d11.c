@@ -2587,6 +2587,7 @@ static void unpack(uint32_t c, float o[4])
 }
 
 static int     s_drawlog, s_skip;
+static int     s_winclip = -1;    /* RECOMP_WINCLIP=0: ignore the window clip (as before 1.0.2) */
 
 static void bind_targets(Target *t, Zeta *z)
 {
@@ -2976,6 +2977,36 @@ static void d3d11_draw_inner(const Nv2aSurface *s, const Nv2aBatch *b)
     sc.top = (LONG)((float)s->clip_y * t->sy + 0.5f);
     sc.right = (LONG)((float)(s->clip_x + s->width) * t->sx + 0.5f);
     sc.bottom = (LONG)((float)(s->clip_y + s->height) * t->sy + 0.5f);
+    {   /* RECOMP_WINCLIP_LOG: the window clip rectangles as they change (split screen). */
+        static int wl = -1;
+        static uint32_t lt = 0xFFFFFFFFu, lh[8], lv[8];
+        if (wl < 0) wl = getenv("RECOMP_WINCLIP_LOG") != NULL;
+        if (wl && (r->window_clip_type != lt || memcmp(r->window_clip_h, lh, sizeof lh) || memcmp(r->window_clip_v, lv, sizeof lv))) {
+            lt = r->window_clip_type; memcpy(lh, r->window_clip_h, sizeof lh); memcpy(lv, r->window_clip_v, sizeof lv);
+            fprintf(stderr, "[WCLIP] type %u surf %ux%u aa %ux%u clip %u,%u", lt, s->width, s->height, s->aa_sx, s->aa_sy, s->clip_x, s->clip_y);
+            for (int i = 0; i < 8; i++) if (lh[i] || lv[i]) fprintf(stderr, " | %d: x %u-%u y %u-%u", i, lh[i] & 0xFFF, (lh[i] >> 16) & 0xFFF, lv[i] & 0xFFF, (lv[i] >> 16) & 0xFFF);
+            fprintf(stderr, "\n");
+        }
+    }
+    /* The window clip: Xbox D3D confines a viewport's drawing to it with rectangle 0,
+     * inclusive (split screen sends one per player's view). Without it each view drew
+     * over the whole screen and the first player covered the others. Logical pixels,
+     * so times the anti-aliasing factor, then the render scale like the rest. */
+    if (s_winclip < 0) { const char *e = getenv("RECOMP_WINCLIP"); s_winclip = !(e && *e == '0'); }   /* =0: off */
+    if (r->window_clip_type == 0 && s_winclip) {
+        uint32_t h = r->window_clip_h[0], v = r->window_clip_v[0];
+        uint32_t x0 = h & 0xFFF, x1 = ((h >> 16) & 0xFFF) + 1, y0 = v & 0xFFF, y1 = ((v >> 16) & 0xFFF) + 1;
+        if (x1 > x0 && y1 > y0) {
+            LONG l = (LONG)((float)(x0 * s->aa_sx) * t->sx + 0.5f), tp = (LONG)((float)(y0 * s->aa_sy) * t->sy + 0.5f);
+            LONG rt = (LONG)((float)(x1 * s->aa_sx) * t->sx + 0.5f), bt = (LONG)((float)(y1 * s->aa_sy) * t->sy + 0.5f);
+            if (l > sc.left) sc.left = l;
+            if (tp > sc.top) sc.top = tp;
+            if (rt < sc.right) sc.right = rt;
+            if (bt < sc.bottom) sc.bottom = bt;
+            if (sc.right < sc.left) sc.right = sc.left;
+            if (sc.bottom < sc.top) sc.bottom = sc.top;
+        }
+    }
     ID3D11DeviceContext_RSSetScissorRects(s_ctx, 1, &sc);
 
     /* A program draw reads no vertex buffer (the bound layout's elements go

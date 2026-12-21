@@ -218,14 +218,22 @@ static void uc_input_trace(int what, uint32_t client, uint32_t pad)
 {
     static int on = -1;
     static unsigned calls[2], shown;
-    static DWORD last[2];
+    /* Once a second for each viewport (split screen has up to four) and each pad. */
+    static uint32_t key[16];
+    static DWORD last[16];
     const char *mem = (const char *)g_xbox_mem_offset;
     DWORD now = GetTickCount();
+    uint32_t k;
+    int slot;
     if (on < 0) on = getenv("RECOMP_UC_EVENTS") != NULL;
     if (!on) return;
     calls[what]++;
-    if (now - last[what] < 1000) return;
-    last[what] = now;
+    k = what == 0 ? g_ecx : 0x100u + pad;
+    for (slot = 0; slot < 16 && key[slot] && key[slot] != k; slot++) ;
+    if (slot == 16) return;
+    key[slot] = k;
+    if (now - last[slot] < 1000) return;
+    last[slot] = now;
     if (what == 0) {
         uint32_t vp = g_ecx, actor = *(const uint32_t *)(mem + vp + 0x34), input = *(const uint32_t *)(mem + vp + 0x74);
         fprintf(stderr, "[INP] t=%lu viewport %08X calls %u actor %08X padId %d vp.pad %d input %08X enabled %08X\n", now, vp, calls[0],

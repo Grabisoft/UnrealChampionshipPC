@@ -618,3 +618,32 @@ Debug: RECOMP_UC_RAGDOLL_LOG=1 ([RAG] lines), RECOMP_DIRLOG=1 ([DIR] opens and l
   the menus' Y). Checked with RECOMP_UC_KEYTEST: Tab opens and closes the scoreboard, Q the statistics; T runs
   xPlayer.VoiceMenu, which in deathmatch is an automatic taunt (voice) and in team games opens the orders menu, as on
   the Xbox. Back (voice channels) is online only: not offered. The default DefUser.ini has Tab=type (unused).
+- Published as v1.0.1 (public commit 23cb215; zip 95 MB, SHA-256 0b99164f2eaf775d6e74f6c616b054963e84876312672d5d8809b7286b73b6a4, downloaded back and checked).
+
+## 2026-12-21 (19): environment restored; 1.0.2 — split screen for 2 to 4 players
+
+- The old working folder was gone. Restored from UC-recomp-source-backup-2026-12-11.zip into
+  Escritorio\UnrealChampionship\dev (the installed 1.0.1 sits beside it in ..\UnrealChampionship): venv (capstone
+  5.0.7, unicorn 2.1.4, pillow 13.0.0, pypdfium2 5.15.2), extracted from the ISO, prepare.py, MSVC build: all OK.
+  The README commit made after the backup was taken back from the public repository. build/*.bin test pages were
+  lost: tools/make_pages.py makes them again from the attract demo's relaunch page.
+- Report: players 2-4 had no controls in split screen. Two causes:
+  1. Only one pad was on the emulated USB bus (RECOMP_USB_PADS defaulted to 1), so the game never saw a second
+     controller. The launcher now plugs four (pads arrive one after another at boot; each is host pad n, idle
+     when absent). Player 2 presses START in an Instant Action match, picks a profile, fires: joins.
+  2. Every view drew over the whole screen: the NV2A window clip (SET_WINDOW_CLIP_TYPE/HORIZONTAL/VERTICAL,
+     0x02B4/0x02C0/0x02E0) was ignored. Xbox D3D confines each viewport with rectangle 0, inclusive, logical
+     pixels (split: 0-239 and 240-479 for two players). gpu_d3d11.c intersects it into the D3D11 scissor
+     (times the AA factor and the render scale); RECOMP_WINCLIP=0 turns it off, RECOMP_WINCLIP_LOG=1 logs it.
+- Launcher Controls: "Split screen players": pads are players 1-4 (default), or mouse + keyboard is player 1 and
+  the pads are players 2-4 (RECOMP_PADS_FROM=2 in xinput_device.c; rumble shifted the same way).
+- Checked: 2, 3 and 4 players join (4 logins), each pad turns only its own view (layout 1 top-left, 4 top-right,
+  2 bottom-left, 3 bottom-right, the game's), menus from the title with four pads, two 90 s matches with bots.
+  Frame rate at 4x: 1-2 players 60, 3 players ~59, 4 players ~40-52. Bound by "walker cpu" (16-21 ms/frame: the
+  CPU side of the NV2A translation, fixed-function vertices are transformed on the CPU), D3D11 only ~2.5 ms, so
+  the render scale costs nothing. Making 4 players hold 60 = move fixed-function vertex work to the GPU (next).
+- The game itself only changes the HUD for small views and limits players per map (LevelInfo.MaxViewports).
+- Tests: tools/vpad.py Game(pads=N) (or UC_PADS=N) drives players 2-4 through shared memory "<name>_2".."_4"
+  (xinput_device.c), and every test now uses its own save disk build/test_appdata (RECOMP_LOCALAPPDATA) unless
+  UC_REAL_APPDATA=1: earlier runs had made 7 profiles in the player's own folder (moved to
+  build/test_profiles_moved). [INP] traces each viewport and pad (RECOMP_UC_EVENTS=1).
