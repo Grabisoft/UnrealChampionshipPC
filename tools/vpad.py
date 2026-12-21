@@ -35,18 +35,29 @@ BASE_ENV = dict(RECOMP_EXT_VMA="1", RECOMP_AC97_READY="1", RECOMP_PB_EXEC="1", R
 TEST_APPDATA = ROOT / "build" / "test_appdata"
 
 
-def test_appdata():
+def test_appdata(fresh=False):
     """build/test_appdata, with the sound banks already in its cache (as the launcher does for the player):
-    the game copies them on its first boot only, and a test stopped during that copy would leave it silent."""
+    the game copies them on its first boot only, and a test stopped during that copy would leave it silent.
+    fresh=True: a new, empty save disk under build/test_appdata_runs (no profiles), nothing deleted."""
     import shutil
-    snd, dst = ROOT / "assets" / "Sounds", TEST_APPDATA / "xboxrecomp" / "Cache" / "Sounds"
+    base = TEST_APPDATA
+    if fresh:
+        runs = ROOT / "build" / "test_appdata_runs"; runs.mkdir(parents=True, exist_ok=True)
+        base = runs / time.strftime("%Y%m%d_%H%M%S")
+    snd, dst = ROOT / "assets" / "Sounds", base / "xboxrecomp" / "Cache" / "Sounds"
     dst.mkdir(parents=True, exist_ok=True)
     if snd.is_dir():
         for f in snd.iterdir():
             d = dst / f.name
             if f.name.upper() != "MUSIC.XWB" and (not d.exists() or d.stat().st_size != f.stat().st_size):
-                shutil.copyfile(f, d)
-    return TEST_APPDATA
+                try:
+                    os.link(f, d)                    # same disk: no copy
+                except OSError:
+                    shutil.copyfile(f, d)
+    v = TEST_APPDATA / "xboxrecomp" / "uc_video.ini"
+    if fresh and v.exists():                         # the video settings a test chose for the shared disk
+        shutil.copyfile(v, base / "xboxrecomp" / "uc_video.ini")
+    return base
 
 
 class Pad:
@@ -88,8 +99,9 @@ class Game:
         e = {k: v for k, v in os.environ.items() if not k.startswith("RECOMP_")}
         e.update(BASE_ENV)
         if pads > 1: e["RECOMP_USB_PADS"] = str(pads)
+        fresh = env.pop("fresh_appdata", False)
         if "RECOMP_LOCALAPPDATA" not in env and os.environ.get("UC_REAL_APPDATA") != "1":
-            d = str(test_appdata()); e.update(RECOMP_LOCALAPPDATA=d, LOCALAPPDATA=d)
+            d = str(test_appdata(fresh)); e.update(RECOMP_LOCALAPPDATA=d, LOCALAPPDATA=d)
         if name:
             tmp = ROOT / "build" / f"tmp_{name}"; tmp.mkdir(parents=True, exist_ok=True)
             e.update(RECOMP_VPAD_NAME=pad, RECOMP_LOG=f"test_log_{name}.txt", TEMP=str(tmp), TMP=str(tmp))

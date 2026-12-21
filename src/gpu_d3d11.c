@@ -1806,7 +1806,141 @@ static const char s_vsh_main[] =
 "  return o;\n"
 "}\n";
 
-static ID3D11Buffer *s_raw, *s_pcb;
+/* Fixed-function vertices on the GPU: the CPU path's rules (nv2a_pb_exec.c ffp_vertex,
+ * lit_color, ffp_texcoord, fog) as a vsh() for the program pipeline above, which then
+ * does the rest exactly as for a vertex program (aa, viewport, near-plane clip, fog).
+ * The registers come in F: the executor's mirror, bytes 0..0xA1F and the lights at
+ * 0x1000..0x13FF, the composite matrix as the CPU path keeps it, and which attributes
+ * are the diffuse colour and texture coordinate 0. */
+typedef struct {
+    uint32_t r[0xA20 / 4];
+    uint32_t l[0x400 / 4];
+    uint32_t i[4];
+} FfpConstants;
+
+static const char s_ffp_vsh[] =
+"cbuffer F : register(b3) { uint4 fr[162]; uint4 fl[64]; uint4 fi; };\n"
+"uint ru(uint o) { uint i = o >> 2; return fr[i >> 2][i & 3u]; }\n"                 /* 0 .. 0xA1F */
+"float rf(uint o) { return asfloat(ru(o)); }\n"
+"float lf(uint o) { uint i = (o - 0x1000u) >> 2; return asfloat(fl[i >> 2][i & 3u]); }\n"   /* the lights */
+"float3 l3(uint o) { return float3(lf(o), lf(o + 4u), lf(o + 8u)); }\n"
+"uint akind(uint i) { return (va[i].z >> 8) & 3u; }\n"
+"float4 arr(uint i, uint vid) { return akind(i) == 2u ? vin(i, vid) : float4(0, 0, 0, 1); }\n"
+"float4 cur(uint i, uint vid) { return akind(i) == 2u ? vin(i, vid) : vimm[i]; }\n"
+"float4 m4(uint b, float4 v) {\n"
+"  float4 r;\n"
+"  [unroll] for (uint i = 0; i < 4u; i++)\n"
+"    r[i] = rf(b + 16u * i) * v.x + rf(b + 16u * i + 4u) * v.y + rf(b + 16u * i + 8u) * v.z + rf(b + 16u * i + 12u) * v.w;\n"
+"  return r;\n"
+"}\n"
+"float3 m3(uint b, float3 v) {\n"
+"  float3 r;\n"
+"  [unroll] for (uint i = 0; i < 3u; i++) r[i] = rf(b + 16u * i) * v.x + rf(b + 16u * i + 4u) * v.y + rf(b + 16u * i + 8u) * v.z;\n"
+"  return r;\n"
+"}\n"
+"float3 nrm3(float3 v) { float l = sqrt(dot(v, v)); return l > 1e-8 ? v / l : v; }\n"
+"float3 r3(uint o) { return float3(rf(o), rf(o + 4u), rf(o + 8u)); }\n"
+"float falloff3(float x, float3 p, float top) {\n"
+"  float l = p.x, den = p.y * x + p.z;\n"
+"  if (x <= -l || den < 0) return 0;\n"
+"  if (den == 0) return top;\n"
+"  return clamp((x + l) / den, 0, top);\n"
+"}\n"
+"float4 pick(uint s, float4 vc, float4 sc) { return s == 1u ? vc : (s == 2u ? sc : float4(1, 1, 1, 1)); }\n"
+"bool lit(uint vid, float4 pos, out float4 oc, inout float4 spec) {\n"
+"  oc = float4(0, 0, 0, 0);\n"
+"  if (ru(0x0314u) == 0u) return false;\n"
+"  float4 nr = cur(2u, vid), vc = akind(fi.x) == 2u ? vin(fi.x, vid) : vimm[3], sc = cur(4u, vid);\n"
+"  uint mask = ru(0x03BCu), cm = ru(0x0298u), ctl = ru(0x0294u);\n"
+"  uint se = cm & 3u, sa = (cm >> 2) & 3u, sd = (cm >> 4) & 3u, ss = (cm >> 6) & 3u;\n"
+"  float4 fe = pick(se, vc, sc), fa = pick(sa, vc, sc), fd = pick(sd, vc, sc), fs = pick(ss, vc, sc);\n"
+"  float3 e = m3(0x0480u, pos.xyz) + float3(rf(0x048Cu), rf(0x049Cu), rf(0x04ACu));\n"
+"  float3 n = nrm3(m3(0x0480u, nr.xyz)), o3, hl = float3(0, 0, 0), view = float3(0, 0, 0);\n"
+"  float3 em = r3(0x03A8u);\n"
+"  if (se != 0u && sa != 0u) o3 = fe.rgb + fa.rgb * em;\n"
+"  else { o3 = r3(0x0A10u); if (se != 0u) o3 += fe.rgb * em; else if (sa != 0u) o3 += fa.rgb * em; }\n"
+"  if (ctl & 0x10000u) { float4 ep = c[56]; float w = ep.w != 0 ? ep.w : 1; view = nrm3(ep.xyz / w - e); }\n"
+"  [loop] for (uint i = 0; i < 8u; i++) {\n"
+"    uint kind = (mask >> (2u * i)) & 3u, r = 0x1000u + i * 0x80u;\n"
+"    if (kind == 0u) continue;\n"
+"    float3 L, H; float att = 1;\n"
+"    if (kind == 1u) L = nrm3(l3(r + 0x34u));\n"
+"    else {\n"
+"      L = l3(r + 0x5Cu) - e;\n"
+"      float d = sqrt(dot(L, L)), range = lf(r + 0x24u);\n"
+"      if (d > range && range > 0) continue;\n"
+"      if (d > 1e-8) L /= d;\n"
+"      att = lf(r + 0x68u) + lf(r + 0x6Cu) * d + lf(r + 0x70u) * d * d;\n"
+"      att = att > 1e-8 ? 1 / att : 1;\n"
+"      if (kind == 3u) {\n"
+"        float cc = dot(l3(r + 0x4Cu), L) + lf(r + 0x58u);\n"
+"        att *= cc <= 0 ? 0 : (cc >= 1 ? 1 : falloff3(cc, l3(r + 0x40u), 1));\n"
+"      }\n"
+"    }\n"
+"    if (kind == 1u && !(ctl & 0x10000u)) H = l3(r + 0x28u); else H = nrm3(L + view);\n"
+"    float ndl = max(0, dot(n, L)), ndh = max(0, dot(n, H)), pf = 0;\n"
+"    if (ndl > 0 && ru(0x03B8u) != 0u) pf = falloff3(ndh, r3(0x09E0u), 10000);\n"
+"    o3 += att * (fa.rgb * l3(r) + fd.rgb * l3(r + 0x0Cu) * ndl);\n"
+"    hl += att * fs.rgb * l3(r + 0x18u) * pf;\n"
+"  }\n"
+"  float a = sd == 1u ? vc.a : (sd == 2u ? sc.a : rf(0x03B4u));\n"
+"  if (ru(0x03B8u) != 0u) {\n"
+"    if (ctl & 1u) spec.rgb = hl; else { o3 += hl; spec.rgb = sc.rgb; }\n"
+"    spec.a = (ctl & 0x20000u) ? sc.a : 1;\n"
+"  }\n"
+"  oc = saturate(float4(o3, a));\n"
+"  return true;\n"
+"}\n"
+"float4 texgen(uint st, float4 inp, float4 eye, float4 t, float4 nr) {\n"
+"  float4 n = float4(0, 0, 0, 0), refl = float4(0, 0, 0, 0); float sphere = 0; bool need = false;\n"
+"  [unroll] for (uint k = 0; k < 4u; k++) { uint g = ru(0x03C0u + 16u * st + 4u * k); need = need || g == 0x2402u || g == 0x8511u || g == 0x8512u; }\n"
+"  if (need) {\n"
+"    n.xyz = nrm3(m3(0x0480u, nr.xyz));\n"
+"    float len = sqrt(dot(eye.xyz, eye.xyz)); if (len < 1e-8) len = 1;\n"
+"    float3 u = ru(0x09CCu) != 0u ? float3(0, 0, 1) : eye.xyz / len;\n"
+"    refl.xyz = u - 2 * dot(u, n.xyz) * n.xyz;\n"
+"    float l = sqrt(refl.x * refl.x + refl.y * refl.y + (refl.z + 1) * (refl.z + 1));\n"
+"    sphere = l > 1e-8 ? 0.5 / l : 0;\n"
+"  }\n"
+"  [unroll] for (uint c2 = 0; c2 < 4u; c2++) {\n"
+"    uint mode = ru(0x03C0u + 16u * st + 4u * c2), p = 0x0840u + 64u * st + 16u * c2;\n"
+"    float4 src = mode == 0x2400u ? eye : inp;\n"
+"    if (mode == 0x2400u || mode == 0x2401u) t[c2] = rf(p) * src.x + rf(p + 4u) * src.y + rf(p + 8u) * src.z + rf(p + 12u) * src.w;\n"
+"    else if (mode == 0x2402u) { if (c2 < 2u) t[c2] = refl[c2] * sphere + 0.5; }\n"
+"    else if (mode == 0x8511u) { if (c2 < 3u) t[c2] = n[c2]; }\n"
+"    else if (mode == 0x8512u) { if (c2 < 3u) t[c2] = refl[c2]; }\n"
+"  }\n"
+"  if (ru(0x0420u + 4u * st) != 0u) t = m4(0x06C0u + 64u * st, t);\n"
+"  return t;\n"
+"}\n"
+"void vsh(uint vid, out float4 P, out float4 O[13]) {\n"
+"  [unroll] for (uint k = 0; k < 13u; k++) O[k] = float4(0, 0, 0, 0);\n"
+"  float4 inp = vin(0u, vid), clip = m4(0x0680u, inp);\n"
+"  float w = clip.w;\n"
+"  if (abs(w) <= 1e-6) w = -1;\n"                       /* the CPU path drops such a vertex; clipped here */
+"  P = float4(clip.xyz / w + c[59].xyz, w);\n"
+"  float4 sp = float4(0, 0, 0, 1), col;\n"
+"  if (!lit(vid, inp, col, sp)) {\n"
+"    col = akind(fi.x) == 2u ? vin(fi.x, vid) : float4(1, 1, 1, 1);\n"
+"    if (ru(0x03B8u) != 0u) { sp = cur(4u, vid); if (!(ru(0x0294u) & 0x20000u)) sp.w = 1; }\n"
+"  }\n"
+"  O[3] = col; O[4] = sp;\n"
+"  float4 eye = m4(0x0480u, inp), nr = cur(2u, vid);\n"
+"  O[9] = texgen(0u, inp, eye, arr(fi.y, vid), nr);\n"
+"  O[10] = texgen(1u, inp, eye, arr(10u, vid), nr);\n"
+"  O[11] = texgen(2u, inp, eye, arr(11u, vid), nr);\n"
+"  O[12] = texgen(3u, inp, eye, arr(12u, vid), nr);\n"
+"  if (fogm.y != 0u) {\n"
+"    uint fm = ru(0x02A0u); float f;\n"
+"    if (fm == 1u) f = sqrt(dot(eye.xyz, eye.xyz));\n"
+"    else if (fm == 2u || fm == 3u) { f = dot(c[57].xyz, eye.xyz) + c[57].w; if (fm == 3u) f = abs(f); }\n"
+"    else if (fm == 6u) f = cur(5u, vid).x;\n"
+"    else f = saturate(cur(4u, vid).w);\n"
+"    O[5].x = f;\n"
+"  }\n"
+"}\n";
+
+static ID3D11Buffer *s_raw, *s_pcb, *s_fcb;
 static ID3D11ShaderResourceView *s_raw_srv;
 static uint32_t s_raw_used;
 static int s_prog_failed;                  /* no raw buffers: everything stays on the CPU */
@@ -1842,6 +1976,7 @@ static int prog_up(void)
     v.BufferEx.NumElements = RAW_BYTES / 4;
     v.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
     s_pcb = make_buffer(sizeof(ProgConstants), D3D11_BIND_CONSTANT_BUFFER);
+    s_fcb = make_buffer(sizeof(FfpConstants), D3D11_BIND_CONSTANT_BUFFER);
     if (!s_pcb || FAILED(ID3D11Device_CreateBuffer(s_dev, &d, NULL, &s_raw))
         || FAILED(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)s_raw, &v, &s_raw_srv))) {
         fprintf(stderr, "[D3D11] vertex-program buffers failed: they stay on the CPU\n");
@@ -1850,6 +1985,8 @@ static int prog_up(void)
     }
     /* Nothing else uses these vertex-shader slots: bound for good. */
     ID3D11DeviceContext_VSSetConstantBuffers(s_ctx, 2, 1, &s_pcb);
+    if (s_fcb)
+        ID3D11DeviceContext_VSSetConstantBuffers(s_ctx, 3, 1, &s_fcb);
     ID3D11DeviceContext_VSSetShaderResources(s_ctx, 0, 1, &s_raw_srv);
     return 1;
 }
@@ -2173,7 +2310,13 @@ static ID3D11VertexShader *prog_shader(const Nv2aProgramDraw *pd)
     t.p = src; t.n = 0; t.cap = cap;
     tx(&t, "%s", s_vsh_prelude);
     tx_fetch(&t, pd);
-    body = t.n < t.cap ? nv2a_vsh_emit_hlsl(src + t.n, t.cap - t.n) : 0;
+    if (pd->ffp) {
+        size_t before = t.n;
+        tx(&t, "%s", s_ffp_vsh);
+        body = t.n - before;
+        t.n = before;                       /* counted below with the program's body */
+    } else
+        body = t.n < t.cap ? nv2a_vsh_emit_hlsl(src + t.n, t.cap - t.n) : 0;
     if (!body) {
         e->state = 2;
         return NULL;
@@ -2568,6 +2711,25 @@ static int prog_upload(const Nv2aBatch *b)
         return 0;
     memcpy(m.pData, &pc, sizeof pc);
     ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)s_pcb, 0);
+    if (pd->ffp) {
+        /* The fixed-function registers, sent again only when they changed. */
+        static FfpConstants f, last;
+        static int sent;
+        memcpy(f.r, pd->regs, sizeof f.r);
+        memcpy(&f.r[0x0680 / 4], pd->composite, 16 * sizeof(float));
+        memcpy(f.l, pd->regs + 0x1000 / 4, sizeof f.l);
+        f.i[0] = pd->ffp_color;
+        f.i[1] = pd->ffp_tex0;
+        f.i[2] = f.i[3] = 0;
+        if (!sent || memcmp(&f, &last, sizeof f)) {
+            if (!s_fcb || FAILED(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)s_fcb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
+                return 0;
+            memcpy(m.pData, &f, sizeof f);
+            ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)s_fcb, 0);
+            last = f;
+            sent = 1;
+        }
+    }
     return 1;
 }
 

@@ -647,3 +647,33 @@ Debug: RECOMP_UC_RAGDOLL_LOG=1 ([RAG] lines), RECOMP_DIRLOG=1 ([DIR] opens and l
   (xinput_device.c), and every test now uses its own save disk build/test_appdata (RECOMP_LOCALAPPDATA) unless
   UC_REAL_APPDATA=1: earlier runs had made 7 profiles in the player's own folder (moved to
   build/test_profiles_moved). [INP] traces each viewport and pad (RECOMP_UC_EVENTS=1).
+- A clean install from the first 1.0.2 zip failed: clang refuses snprintf without stdio.h (MSVC let it pass) in
+  xinput_device.c. Fixed, whole game built with the players' clang (no errors), zip rebuilt; second clean install
+  OK, the installed game ran two-player split screen at 60 fps.
+- Published as v1.0.2 (public commit 0ad932e; zip 95 MB, SHA-256
+  032f172ae8fbd543fbee76706cb8d9056cfb9293304a16b7ef90bdc81d59f2c0, downloaded back and checked). gh.exe
+  (v2.108.0, checksum verified) is in build/gh again; the old sign-in was still in Windows' credential store.
+Next ideas: 4-player frame rate (fixed-function vertex work to the GPU); launcher settings for pads 2-4.
+
+## 2026-12-21 (20): 1.0.3 — controls per player, 4 players at 60 fps, title glint
+
+- Pads tab in the launcher: per player (1-4) a button map (click an action or press A, then any button on any
+  controller; the action that had it gets the old one), invert look, swap sticks, vibration. The runtime reads
+  RECOMP_PAD1..4 ("map=<16 hex>,inv=1,swap=1,rumble=0"; xinput_device.c pad_cfg): map order A B X Y Black White LT RT
+  Start Back LS RS Up Down Left Right, sources the same with LB/RB. Checked: player 2 with B as fire respawned with
+  B, swapped+inverted looked down with the left stick while player 1 looked up; launcher capture simulated (swap,
+  triggers as sources, Esc and timeout cancel, reset, player selector, pad navigation).
+- 4-player frame rate: tools/profile.py (sampling profiler on tools/stacks.py) showed the walker thread 98% busy,
+  half of it the fixed-function pipeline on the CPU (ffp_vertex, lit_color, ffp_texcoord, clipping), and the game
+  thread waiting for it (sub_002D2020). Fixed-function batches now run on the GPU through the vertex-program
+  pipeline: gpu_d3d11.c s_ffp_vsh is a vsh() that does what ffp_vertex/lit_color/ffp_texcoord/fog do (8 lights:
+  infinite/point/spot, colour material, separate specular, local eye, texgen eye/object/sphere/normal/reflection,
+  texture matrices, fog modes), reading the register mirror from cbuffer b3 (FfpConstants, uploaded when it changes).
+  nv2a_pb_exec.c gpu_prog_batch(ffp). Result at 4x: 4 players 40-52 -> 60 fps (walker 16-21 -> ~6 ms/frame).
+  RECOMP_GPU_FFP=0 keeps the CPU path; RECOMP_GPU_FFP_FLIP=<ms> alternates both in one run: pictures of the same
+  spot on DM-Antalus, DM-Molten, CTF-Citadel, DOM-Frigid and BR-Anubis are identical but for animated things.
+  HLSL note: a ?: evaluates both sides, so an out-of-range constant index on the unused side fails to compile.
+- Launcher title: a glint (soft white band with a bright core, slanted like the italics) sweeps the letters
+  every ~5 s (Pillow frames masked by the text, segoeuiz.ttf; the plain label stays if the font is missing).
+- Tests: Game(fresh_appdata=True) gives a run its own empty save disk under build/test_appdata_runs (nothing is
+  deleted; a removal of test profiles was refused by the safety check, so runs no longer need one).

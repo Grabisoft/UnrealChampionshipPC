@@ -157,6 +157,34 @@ KEY_SHOW = {"MouseWheelUp": "Wheel up", "MouseWheelDown": "Wheel down", "MiddleM
 TK_KEYS = {"Control_L": "Ctrl", "Control_R": "Ctrl", "Shift_L": "Shift", "Shift_R": "Shift", "Alt_L": "Alt",
            "Alt_R": "Alt", "Caps_Lock": "CapsLock", "Tab": "Tab", "ISO_Left_Tab": "Tab"}
 
+# Pads tab: per player (1-4), which button of the controller does each of the Xbox pad's controls
+# (RECOMP_PAD<n> in tools/xboxrecomp/src/input/xinput_device.c). Order = the runtime's map order:
+# A B X Y Black White LT RT Start Back LS RS Up Down Left Right; Black/White are LB/RB on today's pads.
+PAD_ACTIONS = [("A", "Jump / select"), ("B", "Next weapon / back"), ("X", "Previous weapon"), ("Y", "Taunts / orders"),
+               ("Black", "Scoreboard"), ("White", "Stats"), ("LT", "Secondary fire"), ("RT", "Primary fire"),
+               ("Start", "Menu / pause"), ("Back", "Voice channels (online)"), ("L-stick click", "Jump"),
+               ("R-stick click", "Center view"), ("D-pad up", "Move forward"), ("D-pad down", "Move back"),
+               ("D-pad left", "Strafe left"), ("D-pad right", "Strafe right")]
+PAD_SOURCES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Start", "Back", "L-stick click", "R-stick click",
+               "D-pad up", "D-pad down", "D-pad left", "D-pad right"]
+PAD_IDENTITY = "0123456789abcdef"
+PAD_OPTIONS = [("inv", "Invert look (up/down)", [("0", "Off"), ("1", "On")], "0",
+                "Pushing the look stick forward looks down instead of up."),
+               ("swap", "Swap sticks", [("0", "Off"), ("1", "On")], "0",
+                "Move with the right stick and look with the left one (left-handed)."),
+               ("rumble", "Vibration", [("1", "On"), ("0", "Off")], "1", "Controller vibration for this player.")]
+
+
+def pad_env(cfg):
+    """RECOMP_PAD<n> from one player's settings, or "" when they are the defaults."""
+    parts = []
+    if cfg.get("map", PAD_IDENTITY) != PAD_IDENTITY:
+        parts.append("map=" + cfg["map"])
+    for key, _, _, default, _ in PAD_OPTIONS:
+        if cfg.get(key, default) != default:
+            parts.append(f"{key}={cfg[key]}")
+    return ",".join(parts)
+
 
 class Settings:
     def __init__(self):
@@ -190,6 +218,34 @@ class Settings:
                 if k == key and other != aid:
                     keys[other] = ""
         keys[aid] = key
+
+    def pad(self, n):
+        """Player n's pad settings: map (16 hex digits), inv, swap, rumble."""
+        raw = self.launch.get(f"pad{n}", {})
+        m = raw.get("map", PAD_IDENTITY)
+        if len(m) != 16 or sorted(m) != sorted(PAD_IDENTITY):
+            m = PAD_IDENTITY
+        out = {"map": m}
+        for key, _, choices, default, _ in PAD_OPTIONS:
+            v = raw.get(key, default)
+            out[key] = v if v in [c for c, _ in choices] else default
+        return out
+
+    def set_pad_button(self, n, action, source):
+        """Give `source` to `action`; whichever action had it takes the action's old button (a swap)."""
+        m = list(self.pad(n)["map"])
+        old, want = m[action], "%x" % source
+        for i, c in enumerate(m):
+            if c == want and i != action:
+                m[i] = old
+        m[action] = want
+        self.launch.setdefault(f"pad{n}", {})["map"] = "".join(m)
+
+    def set_pad(self, n, key, value):
+        self.launch.setdefault(f"pad{n}", {})[key] = value
+
+    def reset_pad(self, n):
+        self.launch[f"pad{n}"] = {}
 
     def save(self):
         v = self.video.setdefault("video", {})
@@ -564,6 +620,26 @@ class XPad:
                 return st.gp
         return None
 
+    def read_all(self):
+        """Every connected controller's state."""
+        out = []
+        for i in range(4 if self.dll else 0):
+            st = self.ST()
+            if self.dll.XInputGetState(i, self.ctypes.byref(st)) == 0:
+                out.append(st.gp)
+        return out
+
+    SOURCE_BITS = (0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, None, None, 0x0010, 0x0020, 0x0040, 0x0080,
+                   0x0001, 0x0002, 0x0004, 0x0008)
+
+    @classmethod
+    def held_sources(cls, gp):
+        """Which of the 16 controls (PAD_SOURCES order) are held: buttons, and triggers past the middle."""
+        out = {i for i, bit in enumerate(cls.SOURCE_BITS) if bit and gp.buttons & bit}
+        if gp.lt > 128: out.add(6)
+        if gp.rt > 128: out.add(7)
+        return out
+
 
 class Launcher(tk.Tk):
     def __init__(self):
@@ -619,7 +695,7 @@ class Launcher(tk.Tk):
             except tk.TclError:
                 pass
 
-    TABS = ("Video", "Controls", "Keys", "Game", "Manual")
+    TABS = ("Video", "Controls", "Keys", "Pads", "Game", "Manual")
 
     def paint_tab(self, n):
         b, on = self.tabs[n], n == self.tab
@@ -645,8 +721,21 @@ class Launcher(tk.Tk):
         title = tk.Label(top, text="UNREAL CHAMPIONSHIP", fg=TEXT, bg=BG, font=FONT_BIG, cursor="hand2")
         title.pack(side="left", padx=(6, 24))
         title.bind("<Button-1>", lambda e: self.credits())
-        title.bind("<Enter>", lambda e: title.configure(fg=GOLD_TX))
-        title.bind("<Leave>", lambda e: title.configure(fg=TEXT))
+        self.title_hot = False
+        self.title_shine = self._shine_frames()
+        if self.title_shine:
+            title.configure(image=self.title_shine[TEXT][0], text="")
+            self.title_lbl = title
+            self.after(1200, self._shine_step, 0)
+
+        def hover(on):
+            self.title_hot = on
+            if self.title_shine:
+                title.configure(image=self.title_shine[GOLD_TX if on else TEXT][0])
+            else:
+                title.configure(fg=GOLD_TX if on else TEXT)
+        title.bind("<Enter>", lambda e: hover(True))
+        title.bind("<Leave>", lambda e: hover(False))
         self.tabbar = tk.Frame(top, bg=BG)
         self.tabbar.pack(side="left")
         self.tabs = {}
@@ -660,6 +749,55 @@ class Launcher(tk.Tk):
             b.bind("<Leave>", lambda e, w=b, n=name: self.paint_tab(n))
             self.tabs[name] = b
         tk.Frame(self, bg=GOLD, height=3).pack(fill="x", padx=0, pady=(4, 10))
+
+    # ---- the title's shine --------------------------------------------------
+    SHINE_FRAMES, SHINE_MS, SHINE_EVERY = 16, 26, 4800
+
+    def _shine_frames(self):
+        """The title as pictures, plain and with a streak of light across the letters (a polished blade's
+        glint): {colour: [plain, sweep 1..n]}. None when the font or Pillow is missing (the plain label stays)."""
+        try:
+            from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageTk
+            font_file = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "segoeuiz.ttf")   # bold italic
+            px = round(22 * float(self.tk.call("tk", "scaling")))
+            font = ImageFont.truetype(font_file, px)
+        except Exception:  # noqa: BLE001
+            return None
+        text = "UNREAL CHAMPIONSHIP"
+        x0, y0, x1, y1 = font.getbbox(text)
+        w, h = x1 - x0 + 8, y1 - y0 + 8
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).text((4 - x0, 4 - y0), text, font=font, fill=255)
+        # The streak: a soft band with a bright core, slanted like the letters.
+        bw = max(24, h)
+        prof = [int(255 * max(0.0, 1 - abs(i - bw / 2) / (bw / 2)) ** 1.6) for i in range(bw)]
+        prof = [max(p, 255 if abs(i - bw / 2) < bw * 0.07 else 0) for i, p in enumerate(prof)]
+        band = Image.new("L", (bw, 1)); band.putdata(prof); band = band.resize((bw, h))
+        skew = 0.45
+        sheared = band.transform((bw + int(skew * h), h), Image.AFFINE, (1, skew, -skew * h, 0, 1, 0), Image.BILINEAR)
+        out = {}
+        for colour in (TEXT, GOLD_TX):
+            rgb = tuple(int(colour[i:i + 2], 16) for i in (1, 3, 5))
+            base = Image.new("RGBA", (w, h), rgb + (0,)); base.putalpha(mask)
+            frames = [ImageTk.PhotoImage(base)]
+            span = w + sheared.width
+            for k in range(self.SHINE_FRAMES):
+                light = Image.new("L", (w, h), 0)
+                light.paste(sheared, (int(-sheared.width + span * (k + 1) / (self.SHINE_FRAMES + 1)), 0))
+                light = ImageChops.multiply(light, mask)
+                glint = Image.new("RGBA", (w, h), (255, 255, 255, 0)); glint.putalpha(light)
+                frames.append(ImageTk.PhotoImage(Image.alpha_composite(base, glint)))
+            out[colour] = frames
+        return out
+
+    def _shine_step(self, k):
+        """One step of the sweep; then a pause before the next."""
+        if not self.title_lbl.winfo_exists():
+            return
+        frames = self.title_shine[GOLD_TX if self.title_hot else TEXT]
+        k = k + 1 if k < len(frames) - 1 else 0
+        self.title_lbl.configure(image=frames[k])
+        self.after(self.SHINE_MS if k else self.SHINE_EVERY, self._shine_step, k)
 
     # ---- the manual ------------------------------------------------------------
     def manual_body(self):
@@ -776,11 +914,16 @@ class Launcher(tk.Tk):
                  padx=14, pady=4).pack(anchor="w", pady=(0, 8))
         if name == "Keys":
             self._key_list()
+        elif name == "Pads":
+            self._pad_list()
         else:
             self._option_list({"Video": VIDEO, "Controls": CONTROLS, "Game": GAME}[name])
         if name == "Keys":
             self.help.set("Click an action, then press its key (or turn the mouse wheel). Esc cancels, "
                           "Backspace leaves it without a key. Moving is W A S D, jumping Space, firing the mouse buttons.")
+        if name == "Pads":
+            self.help.set("Each player's controller. Click an action (or press A on it), then press the button for it on "
+                          "any controller. Esc cancels. Reset puts this player's controller back as it was.")
 
     def _key_list(self):
         """Two columns of actions; a click waits for a key. Same look as the options: hover only recolours."""
@@ -869,6 +1012,173 @@ class Launcher(tk.Tk):
         cv.bind("<Leave>", leave)
         cv.bind("<Button-1>", click)
         self.nav = dict(rows=rows, focus=-1, paint=paint, act=act, half=half, state=state)
+
+    pad_player = 1
+
+    def _pad_list(self):
+        """Player selector and three options (full width), then the 16 controls in two columns. Mouse, keyboard
+        or controller; while a row waits for a button, pad_poll hands every press to it."""
+        RH, GAP = 29, 3
+        step = RH + GAP
+        col_w, cgap = (self.LIST_W - 16) // 2, 16
+        n_top = 1 + len(PAD_OPTIONS)
+        half = (len(PAD_ACTIONS) + 1) // 2
+        top_h = n_top * step + 8
+        cv = tk.Canvas(self.body, bg=BG, width=self.LIST_W, height=top_h + half * step, highlightthickness=0, bd=0)
+        cv.pack(anchor="nw")
+        x_left, x_val, x_right = self.LIST_W - 300, self.LIST_W - 160, self.LIST_W - 20
+        rows = []
+        for i in range(n_top):
+            y = i * step; my = y + RH // 2
+            label = "Player" if i == 0 else PAD_OPTIONS[i - 1][1]
+            rows.append(dict(kind="opt", i=i, x=0, y=y, w=self.LIST_W,
+                             box=cv.create_rectangle(0, y, self.LIST_W, y + RH, fill=ROW, width=0),
+                             lab=cv.create_text(14, my, text=label, fill=TEXT, font=FONT, anchor="w"),
+                             left=cv.create_polygon(x_left + 5, my - 5, x_left + 5, my + 5, x_left - 4, my, fill=TEXT),
+                             val=cv.create_text(x_val, my, text="", fill=TEXT, font=FONT),
+                             right=cv.create_polygon(x_right - 5, my - 5, x_right - 5, my + 5, x_right + 4, my, fill=TEXT)))
+        for n, (xbox, label) in enumerate(PAD_ACTIONS):
+            x = 0 if n < half else col_w + cgap
+            y = top_h + (n % half) * step; my = y + RH // 2
+            rows.append(dict(kind="act", i=n, x=x, y=y, w=col_w,
+                             box=cv.create_rectangle(x, y, x + col_w, y + RH, fill=ROW, width=0),
+                             lab=cv.create_text(x + 14, my, text=f"{label}  ({xbox})", fill=TEXT, font=FONT, anchor="w"),
+                             val=cv.create_text(x + col_w - 20, my, text="", fill=TEXT, font=FONT, anchor="e")))
+        state = dict(hot=None, wait=None)
+
+        def refresh():
+            cfg = self.s.pad(self.pad_player)
+            for r in rows:
+                if r["kind"] == "opt":
+                    if r["i"] == 0:
+                        text = f"Player {self.pad_player}"
+                    else:
+                        key, _, choices, _, _ = PAD_OPTIONS[r["i"] - 1]
+                        text = dict(choices)[cfg[key]]
+                    cv.itemconfigure(r["val"], text=text)
+                else:
+                    waiting = r is state["wait"]
+                    cv.itemconfigure(r["val"], text="press a button..." if waiting else
+                                     PAD_SOURCES[int(cfg["map"][r["i"]], 16)], fill=GOLD_TX if waiting else TEXT)
+
+        def paint(r, on):
+            cv.itemconfigure(r["box"], fill=ROW_HI if on else ROW)
+            if r["kind"] == "opt":
+                cv.itemconfigure(r["left"], fill=GOLD if on else TEXT)
+                cv.itemconfigure(r["right"], fill=GOLD if on else TEXT)
+
+        def help_for(r):
+            if r["kind"] == "opt":
+                self.help.set("Which player's controller these settings are for (players 1 to 4, in the order the "
+                              "controllers are connected)." if r["i"] == 0 else PAD_OPTIONS[r["i"] - 1][4])
+            else:
+                xbox, label = PAD_ACTIONS[r["i"]]
+                self.help.set(f"The Xbox pad's {xbox}: {label}. Click, then press the button for it on any controller. "
+                              "A button another action had is swapped with it.")
+
+        def at(e):
+            for r in rows:
+                if r["x"] <= e.x < r["x"] + r["w"] and r["y"] <= e.y < r["y"] + step:
+                    return r
+            return None
+
+        def show(r, on):
+            paint(r, on)
+            if on:
+                if state["hot"] is not None and state["hot"] is not r:
+                    paint(state["hot"], False)
+                state["hot"] = r
+                help_for(r)
+
+        def move(e):
+            r = at(e)
+            if r is None or r is state["hot"]:
+                return
+            show(r, True)
+            if self.nav:
+                self.nav["focus"] = rows.index(r)
+
+        def leave(_):
+            if state["hot"]:
+                paint(state["hot"], False)
+                state["hot"] = None
+
+        def change(r, d):
+            if r["i"] == 0:
+                self.pad_player = (self.pad_player - 1 + d) % 4 + 1
+            else:
+                key, _, choices, _, _ = PAD_OPTIONS[r["i"] - 1]
+                vals = [c for c, _ in choices]
+                cur = self.s.pad(self.pad_player)[key]
+                self.s.set_pad(self.pad_player, key, vals[(vals.index(cur) + d) % len(vals)])
+            refresh()
+
+        def done(source):
+            r = state["wait"]
+            state["wait"] = None
+            self.pad_capture = None
+            self.unbind("<Key>")
+            if r is not None and source is not None:
+                self.s.set_pad_button(self.pad_player, r["i"], source)
+            refresh()
+
+        def capture(r):
+            state["wait"] = r
+            refresh()
+            self.pad_capture = dict(done=done, armed=False, until=__import__("time").time() + 8)
+            self.bind("<Key>", lambda ev: (done(None) if ev.keysym == "Escape" else None, "break")[1])
+            self.help.set("Press the button for this action on any controller. Esc cancels (or wait 8 seconds).")
+
+        def click(e):
+            r = at(e)
+            if r is None:
+                return
+            if r["kind"] == "opt":
+                if e.x >= x_left - 24:
+                    change(r, -1 if e.x < x_val else 1)
+            else:
+                capture(r)
+
+        def act(r, how):
+            if r["kind"] == "opt" and how in ("left", "right", "a"):
+                change(r, -1 if how == "left" else 1)
+            elif r["kind"] == "act" and how == "a":
+                capture(r)
+            elif how == "b" and state["wait"]:          # Esc (the launcher's "back") cancels a capture
+                done(None)
+
+        def nav_move(b):
+            """Up/down through the options and then the two columns; left/right change an option or column."""
+            f = self.nav["focus"]
+            if f < 0:
+                f = 0
+            elif b in ("left", "right") and rows[f]["kind"] == "opt":
+                act(rows[f], b)
+                return
+            elif b in ("left", "right"):
+                k = f - n_top
+                if b == "right" and k < half and k + half < len(PAD_ACTIONS): f += half
+                elif b == "left" and k >= half: f -= half
+            elif b == "up":
+                k = f - n_top
+                f = f - 1 if f < n_top or k % half else (n_top - 1)
+                f = max(0, f)
+            elif b == "down":
+                k = f - n_top
+                if f < n_top - 1: f += 1
+                elif f == n_top - 1: f = n_top
+                elif k % half < half - 1 and f + 1 < len(rows): f += 1
+            if f != self.nav["focus"]:
+                if 0 <= self.nav["focus"] < len(rows):
+                    paint(rows[self.nav["focus"]], False)
+                self.nav["focus"] = f
+                show(rows[f], True)
+
+        cv.bind("<Motion>", move)
+        cv.bind("<Leave>", leave)
+        cv.bind("<Button-1>", click)
+        refresh()
+        self.nav = dict(rows=rows, focus=-1, paint=show, act=act, half=0, state=state, move=nav_move)
 
     # The options are drawn on one canvas at fixed coordinates. Hovering only
     # recolours a row: nothing is laid out again, so nothing can move or resize.
@@ -959,10 +1269,28 @@ class Launcher(tk.Tk):
         except (KeyError, tk.TclError):
             return False
 
+    pad_capture = None
+
     def pad_poll(self):
         import time
-        gp = self.pad.read() if self.pad_focused() else None
         now = time.time()
+        cap = self.pad_capture
+        if cap is not None:
+            # The Pads tab waits for a button: first every control let go (the A that started it), then the
+            # first one pressed on any controller is the answer. Nothing else sees these presses.
+            held = set()
+            for gp in (self.pad.read_all() if self.pad_focused() else []):
+                held |= XPad.held_sources(gp)
+            if not cap["armed"]:
+                cap["armed"] = not held
+            elif held:
+                self.pad_state = {n: now + 0.4 for n in XPad.BUTTONS.values()}   # no menu action from it
+                cap["done"](min(held))
+            if self.pad_capture is cap and now > cap["until"]:
+                cap["done"](None)
+            self.after(33, self.pad_poll)
+            return
+        gp = self.pad.read() if self.pad_focused() else None
         if gp is not None:
             held = {name for bit, name in XPad.BUTTONS.items() if gp.buttons & bit}
             # The left stick works as the D-pad, except in the manual, where it moves the page.
@@ -1028,6 +1356,8 @@ class Launcher(tk.Tk):
             self.save()
         elif b == "y":
             self.reset()
+        elif self.nav and self.nav.get("move") and b in ("up", "down", "left", "right"):
+            self.nav["move"](b)
         elif self.nav:
             nav, rows = self.nav, self.nav["rows"]
             f = nav["focus"]
@@ -1185,6 +1515,10 @@ class Launcher(tk.Tk):
 
     # actions
     def reset(self):
+        if self.tab == "Pads":
+            self.s.reset_pad(self.pad_player)
+            self.show_tab("Pads")
+            return
         if self.tab == "Keys":
             self.s.launch["keys"] = {}
             self.show_tab("Keys")
@@ -1229,6 +1563,7 @@ class Launcher(tk.Tk):
             # Four controllers on the console's ports, as with four pads plugged in: the game's split screen
             # (another player presses START in a match) needs the others there. Without, only player 1 had one.
             "RECOMP_USB_PADS": "4",
+            **{f"RECOMP_PAD{n}": pad_env(self.s.pad(n)) for n in range(1, 5)},
             "RECOMP_PADS_FROM": "2" if g("pads_from", "1") == "2" and g("mkb", "1") == "1" else "1",
             "RECOMP_WINDOW_SCALE": g("window_scale", "2"),
             "RECOMP_FULLSCREEN": "1" if g("display", "borderless") == "borderless" else "0",

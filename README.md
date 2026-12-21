@@ -9,7 +9,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 
 ## Quick start
 
-1. Download **[UnrealChampionshipPC-1.0.2.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+1. Download **[UnrealChampionshipPC-1.0.3.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
 2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
 3. When it finishes, play with **Unreal Championship.exe**.
 
@@ -22,8 +22,9 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 - **Retro filters:** scanlines, or a full CRT look (curved tube, phosphor mask, vignette).
 - **Mouse and keyboard:** real mouse aim, with sensitivity and inverted Y; weapons on the number keys and
   the wheel, and every action on the key you choose.
-- **Controllers:** Xbox and PlayStation 4/5, by USB or Bluetooth, detected on their own.
-- **Split screen for up to 4 players** on one PC, each view at the full picture quality you choose.
+- **Controllers:** Xbox and PlayStation 4/5, by USB or Bluetooth, detected on their own; every player's buttons can
+  be changed in the launcher (*Pads* tab), with inverted look, swapped sticks and vibration on or off.
+- **Split screen for up to 4 players** on one PC at 60 fps, each view at the full picture quality you choose.
 - **Ragdoll bodies** with Karma physics, as on the Xbox.
 - **Skip the intro videos** and go straight to the title screen.
 - **Single player and bots** on all 29 maps of the disc.
@@ -51,7 +52,7 @@ Please do not ask for disc images here.
 
 ## Install
 
-1. Download `UnrealChampionshipPC-1.0.2.zip` from [Releases](../../releases).
+1. Download `UnrealChampionshipPC-1.0.3.zip` from [Releases](../../releases).
 2. Extract the **whole** zip to a folder of its own (not `Program Files`).
 3. Run **`Setup.exe`** and choose your disc image.
 4. Wait: it copies the game's files, translates the game and compiles it on your PC. This takes from 10 to
@@ -105,8 +106,9 @@ number of players, as on the Xbox. Every view is drawn at the resolution and fil
 To play with **mouse and keyboard as player 1** and friends on controllers, set *Controls → Split screen players*
 to *Mouse + keyboard is player 1*: the controllers become players 2, 3 and 4.
 
-Two players run at a full 60 fps. With four, the frame rate can drop below 60 on slower processors (the
-picture quality setting does not change that).
+Each player's controller can be set up in the launcher's **Pads** tab: pick the player, then click an action and
+press the button you want for it on the controller (or press A on it). Invert look, swap sticks (left-handed) and
+vibration are there too.
 
 ## LAN play
 
@@ -152,6 +154,7 @@ que tiene adentro.
 
 Pantalla dividida de 2 a 4 jugadores: en una partida de *Instant Action*, otro jugador aprieta **START** en su
 control. Para jugar con mouse y teclado y que tus amigos usen los controles: *Controls → Split screen players*.
+Los botones de cada jugador se configuran en la pestaña *Pads* del launcher.
 
 1. Bajá el zip de [Releases](../../releases) y extraelo entero en una carpeta.
 2. Ejecutá **`Setup.exe`** y elegí tu ISO.
