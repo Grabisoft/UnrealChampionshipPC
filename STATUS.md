@@ -724,3 +724,18 @@ Keyboard (tools/xboxrecomp/src/input/mkb_input.c):
   Ctrl alone when mouse + keys is on: Ctrl was the right-stick click = CenterView, which pinned the view level.
 - Short key taps are latched, so a press and release inside one frame still reaches the game (weapon keys).
 - Launcher: help texts for direct aim, the dodge, the sensitivity scale.
+- Checks before publishing: four 2-minute matches with bots (DM-Antalus, CTF-Citadel, BR-Anubis, DM-Molten: 60 fps,
+  no crash, no silences, no stuck pad); clean install from the zip (6.8 min, "Done!"); the installed (clang) game on
+  4 cpus on DM-Antalus: 0 ms of sound lost, 60.0 fps, mouse test turns.
+- Published as v1.0.4 (public commit f2bb6ab; zip 95 MB, SHA-256
+  4acb9a19f19f2da8af968ed015eebe1e01a4d88f1735dc9f743184187a628e59, downloaded back and checked). The public STATUS.md
+  leaves out section (21) and "Ideas for later" (the owner's private plans).
+
+## 2026-12-22 (23): the project's own logo as the icon
+
+GrabiSoft drew the project's logo (a gold-rimmed black "U" on a grey ring). It is tools/launcher/logo.ico (made from
+the drawing: centred on a square with 3 % margin, 256/128/64/48/40/32/24/20/16, light unsharp mask at 32 and below).
+Setup.exe, the launcher (window and exe) and the game (exe and window) use it; the launcher takes custom\icon.ico
+first if a player puts one there, and the disc's own icon only when the logo is missing. Clean install checked: the
+three exes carry it (16/32/48/256 identical) and the game window shows it. Published inside the same v1.0.4 (the zip
+asset replaced, SHA-256 4797f5dfec8ea661d10b9d7bf938408f8b52959cc8966f724fdb6ebe33b156bb).

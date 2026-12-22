@@ -150,7 +150,9 @@ def main():
     take_llvm(llvm, files / "runtime/llvm-mingw")
     take_python(python, files / "runtime/python", work)
     copy_sources(files)
-    ico = None
+    ico = files / "tools/launcher/logo.ico"         # the project's logo; the personal copy's own wins
+    if not ico.exists():
+        ico = None
     if a.personal_icon:
         ico = files / "custom/icon.ico"              # the launcher uses it for itself and the game
         ico.parent.mkdir(parents=True, exist_ok=True)

@@ -133,7 +133,7 @@ if the setup failed). Never attach files of the game.
    one to C (`scripts/prepare.py`).
 3. Clang ([llvm-mingw](https://github.com/mstorsjo/llvm-mingw)) compiles that C together with a runtime that plays the
    part of the Xbox: kernel, graphics, sound, controllers and network (`scripts/build_clang.py`).
-4. The launcher's icon is taken from your disc too (`scripts/xbe_icon.py`).
+4. Setup, the launcher and the game use the project's logo (`tools/launcher/logo.ico`, GrabiSoft's own drawing).
 
 ### Building from source
 

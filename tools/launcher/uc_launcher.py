@@ -37,6 +37,7 @@ RUNTIME = os.path.join(ROOT, "runtime")
 LAUNCHER_EXE = os.path.join(os.path.dirname(ROOT), "Unreal Championship.exe")
 ICON = os.path.join(ROOT, "build", "icon.ico")
 CUSTOM_ICON = os.path.join(ROOT, "custom", "icon.ico")   # optional, the player's own (not in git)
+LOGO_ICON = os.path.join(ROOT, "tools", "launcher", "logo.ico")   # the project's logo (GrabiSoft's own drawing)
 SETUP_LOG = os.path.join(ROOT, "build", "setup_log.txt")
 MANUAL_DIR = os.path.join(ROOT, "build", "manual")           # made from the player's own PDF
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -445,10 +446,13 @@ def build_release(log, step, cancelled):
             raise RuntimeError("Translating the game failed:\n" + "".join(said)[-1500:])
         with open(os.path.join(ROOT, "build", "translated.ok"), "w") as f:
             f.write("ok")
-    # The icon: the player's own one in custom\icon.ico if there is one (never shipped), else the disc's.
+    # The icon: the player's own one in custom\icon.ico if there is one (never shipped), else the project's
+    # logo, else the disc's.
     try:
         if os.path.exists(CUSTOM_ICON):
             shutil.copyfile(CUSTOM_ICON, ICON)
+        elif os.path.exists(LOGO_ICON):
+            shutil.copyfile(LOGO_ICON, ICON)
         else:
             xbe_icon.make_icon(os.path.join(ASSETS, "default.xbe"), ICON)
     except (ValueError, OSError) as e:
@@ -695,7 +699,7 @@ class Launcher(tk.Tk):
             self.after(1500, lambda: self.start_setup(self.test_iso))
 
     def set_icon(self):
-        for ico in (CUSTOM_ICON, ICON):
+        for ico in (CUSTOM_ICON, ICON, LOGO_ICON):
             if os.path.exists(ico):
                 try:
                     self.iconbitmap(default=ico)
