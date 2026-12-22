@@ -1,5 +1,5 @@
 diff --git a/src/apu/apu_core.c b/src/apu/apu_core.c
-index a6a3657..31dac8d 100644
+index a6a3657..b305069 100644
 --- a/src/apu/apu_core.c
 +++ b/src/apu/apu_core.c
 @@ -250,11 +250,15 @@ extern APU_TLS uint32_t g_fs_base;
@@ -60,7 +60,49 @@ index a6a3657..31dac8d 100644
      /* The VP monitor point accumulates into frame_buf, so the next period
       * has to start from silence. */
      memset(d->monitor.frame_buf, 0, sizeof(d->monitor.frame_buf));
-@@ -1226,6 +1258,7 @@ static void *mcpx_apu_frame_thread(void *arg)
+@@ -1166,9 +1198,41 @@ static void apu_irq_stats_line(void)
+     s_irq_next_ns = now + 5000000000ull;
+ }
+ 
++#if defined(_WIN32)
++/* The frame thread renders every period the device plays. At normal
++ * priority, on a PC with few cores, the title's own threads held it off
++ * for 30-60 ms at a time and the device ran dry (Unreal Championship on
++ * two cores: 22 s of inserted silence in 72 s). It is registered with
++ * MMCSS as an audio thread, as players and games do, which lifts it above
++ * the title's threads while it works; it sleeps between periods, so it
++ * takes little. RECOMP_APU_PRIORITY=0 leaves it at normal priority. */
++static void apu_thread_priority(void)
++{
++    typedef HANDLE (WINAPI *AvSet)(LPCWSTR, LPDWORD);
++    const char *e = getenv("RECOMP_APU_PRIORITY");
++    HMODULE avrt;
++    DWORD task = 0;
++    HANDLE h = NULL;
++    if (e && *e == '0')
++        return;
++    avrt = LoadLibraryW(L"avrt.dll");
++    if (avrt) {
++        AvSet set = (AvSet)(void *)GetProcAddress(avrt, "AvSetMmThreadCharacteristicsW");
++        if (set)
++            h = set(L"Pro Audio", &task);
++    }
++    if (!h)
++        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
++    fprintf(stderr, "[APU] frame thread: %s\n", h ? "MMCSS Pro Audio" : "time-critical priority");
++}
++#endif
++
+ static void *mcpx_apu_frame_thread(void *arg)
+ {
+     MCPXAPUState *d = MCPX_APU_DEVICE(arg);
++#if defined(_WIN32)
++    apu_thread_priority();
++#endif
+     qemu_mutex_lock(&d->lock);
+ 
+     while (!qatomic_read(&d->exiting)) {
+@@ -1226,6 +1290,7 @@ static void *mcpx_apu_frame_thread(void *arg)
               * trapped front end. The wait is below. */
          } else {
              /* Lightweight: just monitor frame (test tone + software mixer) */
@@ -563,10 +605,10 @@ index 94e57da..1a46474 100644
      vp_stat_report();
      if (s_ring_on > 0 && ++s_ring_frames % 1500 == 0)
 diff --git a/src/apu/apu_xaudio2.c b/src/apu/apu_xaudio2.c
-index e725646..28e5332 100644
+index e725646..c58462c 100644
 --- a/src/apu/apu_xaudio2.c
 +++ b/src/apu/apu_xaudio2.c
-@@ -20,7 +20,9 @@
+@@ -20,16 +20,18 @@
  #include <windows.h>
  #include <xaudio2.h>
  
@@ -576,6 +618,17 @@ index e725646..28e5332 100644
  #pragma comment(lib, "ole32.lib")
  
  #define XA2_SAMPLE_RATE   48000
+ #define XA2_CHANNELS      2
+-/* Device buffer size and count. Defaults 512 x 4 (10.7 ms each, 43 ms
++/* Device buffer size and count. Defaults 512 x 6 (10.7 ms each, 64 ms
+  * worst case queued); RECOMP_AUDIO_BUF_SAMPLES and RECOMP_AUDIO_BUF_COUNT
+  * override them at xa2_init, clamped to the static storage below. */
+ #define XA2_BUF_SAMPLES_DEFAULT 512
+-#define XA2_NUM_BUFS_DEFAULT    4
++#define XA2_NUM_BUFS_DEFAULT    6
+ #define XA2_BUF_SAMPLES_MIN     128
+ #define XA2_BUF_SAMPLES_MAX     4096
+ #define XA2_NUM_BUFS_MIN        2
 diff --git a/src/input/keyboard.c b/src/input/keyboard.c
 index 99ffa12..b490e2b 100644
 --- a/src/input/keyboard.c
@@ -594,12 +647,16 @@ index 99ffa12..b490e2b 100644
  
      memset(out, 0, sizeof *out);
 diff --git a/src/input/mkb_input.c b/src/input/mkb_input.c
-index d6f0042..a6b1a1b 100644
+index d6f0042..aa4f38a 100644
 --- a/src/input/mkb_input.c
 +++ b/src/input/mkb_input.c
-@@ -138,6 +138,12 @@ static volatile LONG s_wheel;        /* wheel steps since last poll   */
+@@ -137,7 +137,16 @@ static volatile LONG s_dx, s_dy;
+ static volatile LONG s_wheel;        /* wheel steps since last poll   */
  static volatile LONG s_mouse_btn;    /* 1 L, 2 R, 4 M, 8 X1, 16 X2    */
  static volatile unsigned char s_vk_down[256];
++/* Set at every key-down, cleared when read: a tap shorter than a frame still
++ * reaches the game (mkb_key_down, MK_VK). */
++static volatile unsigned char s_vk_latch[256];
  
 +/* Keys a title hook sends to the game's own key bindings (mkb_reserve_keys):
 + * they stop acting as pad buttons here and in keyboard.c. */
@@ -610,7 +667,7 @@ index d6f0042..a6b1a1b 100644
  static volatile LONG s_active = 1;   /* F9 toggles this               */
  static volatile LONG s_thread_up;
  
-@@ -145,6 +151,9 @@ static volatile LONG s_thread_up;
+@@ -145,6 +154,9 @@ static volatile LONG s_thread_up;
   * game is stalled on the poll side. */
  #define MKB_TOGGLE_VK  VK_F9
  
@@ -620,7 +677,7 @@ index d6f0042..a6b1a1b 100644
  static void mkb_handle_raw(HRAWINPUT h)
  {
      BYTE buf[sizeof(RAWINPUT) + 64];
-@@ -162,6 +171,17 @@ static void mkb_handle_raw(HRAWINPUT h)
+@@ -162,6 +174,17 @@ static void mkb_handle_raw(HRAWINPUT h)
              if (m->lLastX) InterlockedAdd(&s_dx, m->lLastX);
              if (m->lLastY) InterlockedAdd(&s_dy, m->lLastY);
          }
@@ -638,16 +695,22 @@ index d6f0042..a6b1a1b 100644
          if (m->usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN)
              InterlockedOr(&s_mouse_btn, 1);
          if (m->usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP)
-@@ -199,6 +219,8 @@ static void mkb_handle_raw(HRAWINPUT h)
+@@ -199,9 +222,13 @@ static void mkb_handle_raw(HRAWINPUT h)
                  fflush(stderr);
              }
          }
 +        if (vk == VK_LWIN || vk == VK_RWIN)
 +            InterlockedExchange(&s_win_key_at, (LONG)GetTickCount());
          if (vk && vk < 256) {
-             if (k->Message == WM_KEYDOWN || k->Message == WM_SYSKEYDOWN)
+-            if (k->Message == WM_KEYDOWN || k->Message == WM_SYSKEYDOWN)
++            if (k->Message == WM_KEYDOWN || k->Message == WM_SYSKEYDOWN) {
++                if (!s_vk_down[vk]) s_vk_latch[vk] = 1;
                  s_vk_down[vk] = 1;
-@@ -296,26 +318,97 @@ int mkb_enabled(void)
++            }
+             else
+                 s_vk_down[vk] = 0;
+         }
+@@ -296,26 +323,97 @@ int mkb_enabled(void)
  /* The recompiled game's process is the foreground one. Raw input with
   * INPUTSINK keeps arriving while the user is in another app, and the
   * mouse must go on behaving normally there. */
@@ -748,7 +811,7 @@ index d6f0042..a6b1a1b 100644
      if (now - last < 500 && (capture ? hidden : !hidden) == 0)
          return;
      last = now;
-@@ -325,9 +418,11 @@ static void mkb_manage_cursor(int capture)
+@@ -325,9 +423,11 @@ static void mkb_manage_cursor(int capture)
          HWND fg = GetForegroundWindow();
          if (fg && GetWindowRect(fg, &r))
              ClipCursor(&r);
@@ -762,7 +825,7 @@ index d6f0042..a6b1a1b 100644
          ClipCursor(NULL);
      }
  }
-@@ -354,7 +449,78 @@ static void mkb_aim_vector(double ax, double ay, SHORT *out_x, SHORT *out_y)
+@@ -354,7 +454,99 @@ static void mkb_aim_vector(double ax, double ay, SHORT *out_x, SHORT *out_y)
      *out_y = (SHORT)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
  }
  
@@ -790,13 +853,34 @@ index d6f0042..a6b1a1b 100644
 +    }
 +}
 +
-+int mkb_vk_reserved(int vk) { return (unsigned)vk < 256 && s_reserved[vk]; }
++/* Keys the other keyboard layer (keyboard.c) must leave alone: the ones the
++ * title's own bindings take, and, with mouse + keys on, the ones this layer
++ * drives itself (W A S D) or whose pad meaning hurts a PC player: Ctrl was the
++ * right-stick click (CenterView: it pinned the view level), 1 and 3 the
++ * triggers, I J K L the right stick. */
++int mkb_vk_reserved(int vk)
++{
++    if ((unsigned)vk >= 256) return 0;
++    if (s_reserved[vk]) return 1;
++    if (mkb_enabled())
++        switch (vk) {
++        case 'W': case 'A': case 'S': case 'D': case '1': case '3':
++        case 'I': case 'J': case 'K': case 'L':
++        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
++            return 1;
++        }
++    return 0;
++}
 +
 +/* A reserved key as the title's bindings should see it: up whenever the mouse
 + * and keys are not the game's (released with F9, or another window in front). */
 +int mkb_key_down(int vk)
 +{
-+    return (unsigned)vk < 256 && s_vk_down[vk] && s_active && s_thread_up && game_is_foreground();
++    int d;
++    if ((unsigned)vk >= 256) return 0;
++    d = s_vk_down[vk] | s_vk_latch[vk];
++    s_vk_latch[vk] = 0;
++    return d && s_active && s_thread_up && game_is_foreground();
 +}
 +
 +int mkb_middle_down(void)
@@ -842,7 +926,7 @@ index d6f0042..a6b1a1b 100644
  
  int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
  {
-@@ -377,6 +543,31 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -377,6 +569,31 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
  
      /* Foreground gate: while the user is elsewhere the mouse belongs to
       * whoever has it, and the game should read a pad at rest. */
@@ -874,7 +958,7 @@ index d6f0042..a6b1a1b 100644
      if (!game_is_foreground()) {
          mkb_manage_cursor(0);
          InterlockedExchange(&s_dx, 0);
-@@ -385,10 +576,16 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -385,10 +602,16 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
      }
      mkb_manage_cursor(1);
  
@@ -895,25 +979,28 @@ index d6f0042..a6b1a1b 100644
  
      memset(analog, 0, sizeof analog);
  
-@@ -400,20 +597,45 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -398,22 +621,44 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+     if (btn & 0x04) b |= 0;                              /* M: below  */
+ 
      /* ---- keyboard: WASD movement ---- */
-     {
-         int mx = 0, my = 0;
+-    {
+-        int mx = 0, my = 0;
 -        if (MK_VK('W')) my += 1;
 -        if (MK_VK('S')) my -= 1;
 -        if (MK_VK('A')) mx -= 1;
 -        if (MK_VK('D')) mx += 1;
 -        if (mx && my) { mx = (int)(mx * 70.71); my = (int)(my * 70.71); }
-+        /* Percent of full throw. A single key was +-1 (1 %), so only diagonals
-+         * (scaled to 70.71) ever cleared a game's stick dead zone: in Unreal
-+         * Championship W/A/S/D alone did nothing. */
-+        if (MK_VK('W')) my += 100;
-+        if (MK_VK('S')) my -= 100;
-+        if (MK_VK('A')) mx -= 100;
-+        if (MK_VK('D')) mx += 100;
-+        if (mx && my) { mx = (int)(mx * 0.7071); my = (int)(my * 0.7071); }
-         if (mx || my) mkb_aim_vector(mx / 100.0, my / 100.0, &mov_x, &mov_y);
-     }
+-        if (mx || my) mkb_aim_vector(mx / 100.0, my / 100.0, &mov_x, &mov_y);
+-    }
++    /* As the d-pad, not the left stick: Unreal Championship's script dodges on
++     * a double tap only when |aBaseY| or |aStrafe| is over InputMax, which only
++     * the d-pad gives ("Joy9=MoveForward", Speed 2). Full speed, as a PC key
++     * should be; the d-pad also walks the menus, as the stick did. */
++    if (MK_VK('W')) b |= XBOX_GAMEPAD_DPAD_UP;
++    if (MK_VK('S')) b |= XBOX_GAMEPAD_DPAD_DOWN;
++    if (MK_VK('A')) b |= XBOX_GAMEPAD_DPAD_LEFT;
++    if (MK_VK('D')) b |= XBOX_GAMEPAD_DPAD_RIGHT;
++    (void)mov_x; (void)mov_y;
  
      /* ---- mouse: aim ---- */
 -    if (dx || dy) {
@@ -951,7 +1038,15 @@ index d6f0042..a6b1a1b 100644
      }
  
      /* ---- keyboard: buttons (Black's layout) ---- */
-@@ -434,7 +656,7 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -426,15 +671,13 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+     if (btn & 0x10)       analog[XBOX_BUTTON_BLACK] = 255; /* X2        */
+     if (MK_VK(VK_RETURN) || MK_VK(VK_ESCAPE)) b |= XBOX_GAMEPAD_START;
+     if (MK_VK(VK_TAB))                         b |= XBOX_GAMEPAD_BACK;
+-    if (MK_VK(VK_LSHIFT))                      b |= XBOX_GAMEPAD_LEFT_THUMB;
+-    if (MK_VK(VK_LCONTROL))                    b |= XBOX_GAMEPAD_RIGHT_THUMB;
+     if (MK_VK(VK_UP))    b |= XBOX_GAMEPAD_DPAD_UP;
+     if (MK_VK(VK_DOWN))  b |= XBOX_GAMEPAD_DPAD_DOWN;
+     if (MK_VK(VK_LEFT))  b |= XBOX_GAMEPAD_DPAD_LEFT;
      if (MK_VK(VK_RIGHT)) b |= XBOX_GAMEPAD_DPAD_RIGHT;
  
      /* ---- wheel / middle button: cycle weapon ---- */
@@ -960,7 +1055,7 @@ index d6f0042..a6b1a1b 100644
          analog[XBOX_BUTTON_Y] = 255;
  
      /* ---- merge on top of whatever the host pad produced ---- */
-@@ -467,6 +689,22 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
+@@ -467,6 +710,22 @@ int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState)
          any = 1;
      }
  
@@ -1865,7 +1960,7 @@ index f8a502c..c2342f7 100644
  
  VOID __stdcall xbox_XcCryptService(ULONG Operation, PVOID Param)
 diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
-index 2991d89..46343c1 100644
+index 2991d89..b9cb02f 100644
 --- a/src/kernel/kernel_file.c
 +++ b/src/kernel/kernel_file.c
 @@ -263,6 +263,21 @@ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
@@ -1907,7 +2002,32 @@ index 2991d89..46343c1 100644
          GetFileAttributesW(win_path) != INVALID_FILE_ATTRIBUTES &&
          !(GetFileAttributesW(win_path) & FILE_ATTRIBUTE_DIRECTORY)) {
          WCHAR *slash = wcsrchr(win_path, L'\\');
-@@ -887,6 +910,9 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
+@@ -321,11 +344,22 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+             xbox_share_to_win32(ShareAccess), NULL, OPEN_EXISTING,
+             FILE_FLAG_BACKUP_SEMANTICS, NULL);
+     } else {
+-        if (CreateOptions & XBOX_FILE_NO_INTERMEDIATE_BUFFERING)
+-            flags_and_attrs |= FILE_FLAG_NO_BUFFERING;
+         if (FileAttributes & XBOX_FILE_ATTRIBUTE_READONLY)
+             flags_and_attrs |= FILE_ATTRIBUTE_READONLY;
+         DWORD access = xbox_access_to_win32(DesiredAccess);
++        /* Streaming sound banks (XACT) are opened unbuffered. Unbuffered, every
++         * packet of every sound is a physical read on the game thread, which
++         * on a hard disk is a seek of 8-15 ms, and the sound skips. Read-only
++         * opens go through the Windows cache, with read-ahead; writes keep
++         * the title's request. RECOMP_FILE_UNBUFFERED=1: the old way. */
++        if (CreateOptions & XBOX_FILE_NO_INTERMEDIATE_BUFFERING) {
++            static int raw = -1;
++            if (raw < 0) { const char *e = getenv("RECOMP_FILE_UNBUFFERED"); raw = e && *e == '1'; }
++            if (raw || (access & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA)))
++                flags_and_attrs |= FILE_FLAG_NO_BUFFERING;
++            else
++                flags_and_attrs |= FILE_FLAG_SEQUENTIAL_SCAN;
++        }
+         WIN32_FILE_ATTRIBUTE_DATA fad;
+         /* An overwrite of an existing non-empty file is deferred (see
+          * s_overwrite_pending). It needs write access to settle later. */
+@@ -887,6 +921,9 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
              swprintf_s(search_path, MAX_PATH, L"%s\\*", clean_path);
          }
          ctx->find_handle = FindFirstFileW(search_path, &ctx->find_data);
@@ -1978,10 +2098,10 @@ index 3c719cf..fbae45b 100644
          } else {
              GetCurrentDirectoryW(MAX_PATH, s_save_dir);
 diff --git a/src/kernel/kernel_thread.c b/src/kernel/kernel_thread.c
-index e92e47c..1751932 100644
+index e92e47c..f151998 100644
 --- a/src/kernel/kernel_thread.c
 +++ b/src/kernel/kernel_thread.c
-@@ -506,12 +506,75 @@ DWORD_PTR xbox_GuestCpuMask(void)
+@@ -506,12 +506,94 @@ DWORD_PTR xbox_GuestCpuMask(void)
      return proc & (DWORD_PTR)(-(intptr_t)proc);
  }
  
@@ -2027,6 +2147,25 @@ index e92e47c..1751932 100644
 +    free(buf);
 +    if (!found || !n || n == total)
 +        return;
++    /* Only where enough is left for everything else. On a 2-core / 4-thread
++     * PC the reservation left the GPU executor, D3D, the sound and the input
++     * threads one core between them: Unreal Championship on DM-Antalus ran
++     * at 32 fps with 29 s of the sound lost in 73 s; shared, 60 fps and none.
++     * The count is of the logical cpus this process may run on. */
++    {
++        DWORD_PTR proc = 0, sys = 0;
++        int usable = 0;
++        if (GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) {
++            for (int b = 0; b < (int)(sizeof(DWORD_PTR) * 8); b++)
++                if ((proc >> b) & 1) usable++;
++        }
++        usable -= (int)(total - n);              /* the guest core's threads */
++        if (usable < 6) {
++            fprintf(stderr, "  [KERNEL] guest core shared: %d logical cpus would be left for the"
++                            " other threads\n", usable < 0 ? 0 : usable);
++            return;
++        }
++    }
 +    if (SetProcessDefaultCpuSets(GetCurrentProcess(), ids, n))
 +        fprintf(stderr, "  [KERNEL] other threads kept off the guest core (cpu %d and its"
 +                        " sibling): %lu of %lu logical cpus\n", cpu, n, total);
@@ -2057,7 +2196,7 @@ index e92e47c..1751932 100644
      if (!mask)
          return;
      while (!((mask >> core) & 1))
-@@ -527,6 +590,9 @@ void xbox_GuestThreadPin(const char *role)
+@@ -527,6 +609,9 @@ void xbox_GuestThreadPin(const char *role)
      }
      if (!announced) {
          announced = 1;

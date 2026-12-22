@@ -32,7 +32,7 @@ LLVM_BIN = ("clang.exe", "clang-22.exe", "ld.lld.exe", "llvm-ar.exe", "llvm-wind
 # The sources that go in: everything git tracks here, less the test and release tools.
 SKIP = ("STATUS.md", "HANDOFF.md", "CLAUDE.md", "Launcher.cmd", "Play.cmd", "tools/drive.ps1", "tools/play.ps1", "tools/watch.ps1", "tools/vpad.py",
         "tools/lan2.py", "tools/stacks.py", "tools/ramdump.py", "tools/xemu_ref.py", "tools/view_shift.py", "tools/xbe_info.py",
-        "tools/test_", "tools/make_pages.py", "tools/release/", "scripts/patch_relaunch.py", "patches/", ".git")
+        "tools/test_", "tools/make_pages.py", "tools/make_backup.py", "tools/release/", "scripts/patch_relaunch.py", "patches/", ".git")
 TOOLKIT = ("src", "include", "templates", "LICENSES", "LICENSE", "NOTICE", "CONTRIBUTORS.md", "README.md", "CMakeLists.txt", "cmake",
            "tools/__init__.py", "tools/xbe_parser", "tools/disasm", "tools/func_id", "tools/abi_analysis", "tools/recomp")
 GAME_EXT = {".iso", ".xiso", ".xbe", ".xbx", ".xwb", ".xsb", ".wmv", ".umx", ".utx", ".uax", ".usx", ".ukx", ".unr", ".u", ".ka",
@@ -133,11 +133,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--work", required=True)
     ap.add_argument("--no-zip", action="store_true")
+    ap.add_argument("--personal-icon", metavar="ICO",
+                    help="a PRIVATE copy for the owner only: this .ico on Setup.exe, the launcher and the game. "
+                         "Never publish what it makes (the zip's name ends in -personal)")
     a = ap.parse_args()
     if sys.version_info[:2] != (3, 12):
         sys.exit("run this with Python 3.12 (its Tcl/Tk is copied)")
     work = Path(a.work).resolve()
-    downloads, top = work / "downloads", work / f"UnrealChampionshipPC-{VERSION}"
+    name = f"UnrealChampionshipPC-{VERSION}" + ("-personal" if a.personal_icon else "")
+    downloads, top = work / "downloads", work / name
     downloads.mkdir(parents=True, exist_ok=True)
     if top.exists():
         sys.exit(f"{top} exists: use another --work folder")
@@ -146,7 +150,12 @@ def main():
     take_llvm(llvm, files / "runtime/llvm-mingw")
     take_python(python, files / "runtime/python", work)
     copy_sources(files)
-    build_clang.build_stub(files / "runtime/llvm-mingw", top / "Setup.exe", work=work / "stub")
+    ico = None
+    if a.personal_icon:
+        ico = files / "custom/icon.ico"              # the launcher uses it for itself and the game
+        ico.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(a.personal_icon, ico)
+    build_clang.build_stub(files / "runtime/llvm-mingw", top / "Setup.exe", ico, work=work / "stub")
     for name in ("LICENSE", "NOTICE.md"):
         if (ROOT / name).exists():
             shutil.copy2(ROOT / name, top / name)

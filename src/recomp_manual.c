@@ -331,6 +331,143 @@ static void uc_pc_keys(uint32_t engine, uint32_t viewport)
     }
 }
 
+static const char *uc_name(uint32_t idx);
+
+/* ── Direct mouse aim (default with mouse + keyboard) ───────────────────
+ *
+ * The mouse turns the view itself, as on a PC: its counts are added to the
+ * PlayerController's Rotation (Actor.Rotation, an FRotator of ints) before the
+ * controller ticks. xPlayer.UpdateRotation then starts from it (ViewRotation =
+ * Rotation), adds whatever the pad stick gives, clamps the pitch (LimitPitch)
+ * and sets it back, and the pawn faces it. No stick emulation: no dead zone,
+ * no console turn-rate cap, no acceleration curve, no lag.
+ *
+ * Offsets come from the script's own properties, looked up by name once:
+ * UField SuperField +0x2C / Next +0x30, UStruct Children +0x40,
+ * UProperty Offset +0x4C (Actor.Rotation was 0x1E4, PitchUpLimit 0x430).
+ * RECOMP_UC_MOUSE_SENS scales it: 1.0 = 8 rotation units (0.044 degrees) per
+ * count, so 800 dpi turns 360 degrees in about 26 cm; zoomed in, slower in
+ * proportion to the field of view. Not while paused.
+ * RECOMP_UC_MOUSE_MODE=stick|engine picks the old paths (tests). */
+/* The UProperty named `name` in the class or its parents, or 0. */
+static uint32_t uc_prop_find(uint32_t cls, const char *name)
+{
+    const char *mem = (const char *)g_xbox_mem_offset;
+    for (int depth = 0; cls && uc_readable(cls) && depth < 32; cls = *(const uint32_t *)(mem + cls + 0x2C), depth++)
+        for (uint32_t f = *(const uint32_t *)(mem + cls + 0x40), n = 0; f && uc_readable(f) && n < 4000;
+             f = *(const uint32_t *)(mem + f + 0x30), n++) {
+            uint32_t c;
+            if (strcmp(uc_name(*(const uint32_t *)(mem + f + 0x20)), name)) continue;
+            c = *(const uint32_t *)(mem + f + 0x24);
+            if (c && uc_readable(c) && strstr(uc_name(*(const uint32_t *)(mem + c + 0x20)), "Property"))
+                return f;
+        }
+    return 0;
+}
+static uint32_t uc_prop_offset(uint32_t cls, const char *name)
+{
+    uint32_t f = uc_prop_find(cls, name);
+    return f ? *(const uint32_t *)((const char *)g_xbox_mem_offset + f + 0x4C) : 0;
+}
+
+static int uc_single_bit(uint32_t v) { return v && !(v & (v - 1)); }
+
+static void uc_mouse_rotate(uint32_t actor, long dx, long dy)
+{
+    char *mem = (char *)g_xbox_mem_offset;
+    static uint32_t cls_seen, off_rot, off_up, off_down, off_dfov, off_ddfov, off_level, off_pauser, off_bools, bool_clear;
+    static float sens = -1.0f, fx, fy;
+    static int invert = -1;
+    uint32_t cls;
+    int32_t *rot, pitch, yaw, up, down, step;
+    float vx, vy, zoom = 1.0f;
+
+    if (!actor || !uc_readable(actor)) return;
+    cls = *(const uint32_t *)(mem + actor + 0x24);
+    if (cls != cls_seen) {                          /* once per controller class */
+        uint32_t ps = 0, pc = 0, pl = 0, k;
+        cls_seen = cls;
+        off_rot = uc_prop_offset(cls, "Rotation");
+        off_up = uc_prop_offset(cls, "PitchUpLimit");
+        off_down = uc_prop_offset(cls, "PitchDownLimit");
+        off_dfov = uc_prop_offset(cls, "DesiredFOV");
+        off_ddfov = uc_prop_offset(cls, "DefaultFOV");
+        off_level = uc_prop_offset(cls, "Level");
+        off_pauser = 0;
+        /* bLookUpStairs, bSnapToLevel and bCenterView share one dword; each
+         * UBoolProperty holds its bit mask in a word after Offset, found as
+         * the one slot where the three are distinct single bits. */
+        off_bools = bool_clear = 0;
+        pl = uc_prop_find(cls, "bLookUpStairs"); ps = uc_prop_find(cls, "bSnapToLevel"); pc = uc_prop_find(cls, "bCenterView");
+        if (pl && ps && pc && *(const uint32_t *)(mem + pl + 0x4C) == *(const uint32_t *)(mem + pc + 0x4C)
+            && *(const uint32_t *)(mem + ps + 0x4C) == *(const uint32_t *)(mem + pc + 0x4C))
+            for (k = 0x50; k < 0x80; k += 4) {
+                uint32_t ml = *(const uint32_t *)(mem + pl + k), ms = *(const uint32_t *)(mem + ps + k), mc = *(const uint32_t *)(mem + pc + k);
+                if (uc_single_bit(ml) && uc_single_bit(ms) && uc_single_bit(mc) && ml < ms && ms < mc) {
+                    off_bools = *(const uint32_t *)(mem + pc + 0x4C);
+                    bool_clear = ml | ms | mc;
+                    break;
+                }
+            }
+        fprintf(stderr, "[UC] mouse aim: %s Rotation +%X pitch limits +%X/+%X FOV +%X/+%X Level +%X look bools +%X mask %X\n",
+                uc_name(*(const uint32_t *)(mem + cls + 0x20)), off_rot, off_up, off_down, off_dfov, off_ddfov, off_level,
+                off_bools, bool_clear);
+    }
+    if (!off_rot || off_rot > 0x4000) return;
+
+    /* Not while the game is paused: the world stands still, so should the view. */
+    if (off_level && off_level < 0x4000) {
+        uint32_t level = *(const uint32_t *)(mem + actor + off_level);
+        if (level && uc_readable(level)) {
+            static uint32_t lcls;
+            uint32_t c = *(const uint32_t *)(mem + level + 0x24);
+            if (c != lcls) { lcls = c; off_pauser = uc_prop_offset(c, "Pauser"); }
+            if (off_pauser && off_pauser < 0x4000 && *(const uint32_t *)(mem + level + off_pauser))
+                return;
+        }
+    }
+    /* The script's own pitch overrides would fight the mouse: look up/down
+     * stairs, snap to level, and the centre-view latch (set by the pad's
+     * right-stick click; only the stick's vertical axis cleared it). */
+    if (off_bools && off_bools < 0x4000)
+        *(uint32_t *)(mem + actor + off_bools) &= ~bool_clear;
+
+    if (sens < 0) { const char *e = getenv("RECOMP_UC_MOUSE_SENS"); sens = e && *e ? (float)atof(e) : 1.0f; if (!(sens > 0)) sens = 1.0f; }
+    if (invert < 0) { const char *e = getenv("RECOMP_UC_MOUSE_INVERT"); invert = e && *e == '1'; }
+    /* Zoomed (the sniper rifle's scope), the view turns slower in proportion. */
+    if (off_dfov && off_ddfov && off_dfov < 0x4000 && off_ddfov < 0x4000) {
+        float f, d;
+        memcpy(&f, mem + actor + off_dfov, 4);
+        memcpy(&d, mem + actor + off_ddfov, 4);
+        if (f > 0.5f && d > 1.0f && f < d) zoom = f / d;
+    }
+
+    /* 8 rotation units (0.044 degrees) per count at 1.0; fractions are kept,
+     * so slow movements at low sensitivity are not lost. */
+    vx = fx + (float)dx * 8.0f * sens * zoom;
+    vy = fy + (float)(invert ? dy : -dy) * 8.0f * sens * zoom;     /* mouse forward (dy < 0) looks up */
+    fx = vx - (float)(int32_t)vx;
+    fy = vy - (float)(int32_t)vy;
+
+    rot = (int32_t *)(mem + actor + off_rot);
+    yaw = rot[1] + (int32_t)vx;
+    rot[1] = yaw;
+
+    step = (int32_t)vy;
+    if (step > 16000) step = 16000;                 /* a hitch never jumps the pitch across its limits */
+    if (step < -16000) step = -16000;
+    if (step) {
+        up = off_up ? *(const int32_t *)(mem + actor + off_up) : 18000;
+        down = off_down ? *(const int32_t *)(mem + actor + off_down) : 49152;
+        if (up <= 0 || up >= 32768) up = 18000;
+        if (down <= 32768 || down >= 65536) down = 49152;
+        pitch = (rot[0] + step) & 65535;
+        if (pitch > up && pitch < down)                       /* the script's LimitPitch */
+            pitch = step > 0 ? up : down;
+        rot[0] = pitch;
+    }
+}
+
 void sub_0002DEB0(void)
 {
     char *mem = (char *)g_xbox_mem_offset;
@@ -353,18 +490,64 @@ void sub_0002DEB0(void)
     }
 
     if (direct < 0) {
-        /* Engine-level mouse axes are opt-in (RECOMP_UC_MOUSE_ENGINE=1): in UC1
-         * they turned the view one way only and pinned it looking up (user
-         * report 2026-12-09). Default: the runtime's MKB layer drives the pad's
-         * right stick, which turns correctly both ways. */
-        const char *me = getenv("RECOMP_UC_MOUSE_ENGINE");
-        direct = mkb_enabled() && me && *me == '1';
-        if (direct) {
-            mkb_set_direct_aim(1);
-            fprintf(stderr, "[UC] mouse aim: IK_MouseX/IK_MouseY to the engine\n");
+        /* 2 = direct rotation (default), 1 = IK_MouseX/Y to the engine (old test
+         * path: in UC1 it turned one way only), 0 = the runtime's stick emulation. */
+        const char *mode = getenv("RECOMP_UC_MOUSE_MODE"), *me = getenv("RECOMP_UC_MOUSE_ENGINE");
+        direct = 2;
+        if ((mode && !_stricmp(mode, "engine")) || (me && *me == '1')) direct = 1;
+        else if (mode && !_stricmp(mode, "stick")) direct = 0;
+        if (!mkb_enabled()) direct = 0;
+        if (direct) mkb_set_direct_aim(1);
+        fprintf(stderr, "[UC] mouse aim: %s\n", direct == 2 ? "direct rotation" : direct == 1 ? "IK_MouseX/IK_MouseY to the engine" : "stick emulation");
+    }
+    if (direct == 2 && pad == 0 && client && mkb_take_mouse(&dx, &dy)) {
+        uint32_t actor = *(const uint32_t *)(mem + viewport + 0x34);
+        __try { uc_mouse_rotate(actor, dx, dy); } __except (1) { }
+    }
+    {
+        /* RECOMP_UC_MOUSETEST=1 (background tests, no mouse needed): from 25 s on,
+         * counts as if the mouse moved: 2 s right, 2 s left, 1 s forward (up),
+         * 2 s back (down), 300 counts a second each; the Rotation is logged. */
+        static int on = -1;
+        static DWORD t0;
+        if (on < 0) { on = getenv("RECOMP_UC_MOUSETEST") != NULL; t0 = GetTickCount(); }
+        if (on && pad == 0 && client) {
+            static DWORD last, logged;
+            DWORD now = GetTickCount(), t = now - t0, el = last ? now - last : 0;
+            uint32_t actor = *(const uint32_t *)(mem + viewport + 0x34);
+            long c = (long)(el * 300 / 1000);
+            last = now;
+            if (t >= 40000 && t < 60000 && actor && uc_readable(actor)) {
+                /* then the pawn's speed, ten times a second (the dodge test) */
+                static uint32_t off_pawn;
+                static DWORD vlog;
+                if (!off_pawn) off_pawn = uc_prop_offset(*(const uint32_t *)(mem + actor + 0x24), "Pawn");
+                if (off_pawn && now - vlog >= 100) {
+                    uint32_t pawn = *(const uint32_t *)(mem + actor + off_pawn);
+                    vlog = now;
+                    if (pawn && uc_readable(pawn)) {
+                        const float *v = (const float *)(mem + pawn + 0x1F0);      /* Actor.Velocity */
+                        fprintf(stderr, "[MOUSETEST] t=%lu speed %.0f\n", (unsigned long)t, sqrt(v[0] * v[0] + v[1] * v[1]));
+                    }
+                }
+            }
+            if (t >= 25000 && t < 40000 && actor && uc_readable(actor)) {
+                long mx = t < 27000 ? c : t < 29000 ? -c : 0, my = t < 29000 || t >= 32000 ? 0 : t < 30000 ? -c : c;
+                __try {
+                    uc_mouse_rotate(actor, mx, my);
+                    if (now - logged >= 500) {
+                        static uint32_t off;
+                        const int32_t *r;
+                        if (!off) off = uc_prop_offset(*(const uint32_t *)(mem + actor + 0x24), "Rotation");
+                        r = (const int32_t *)(mem + actor + off);
+                        logged = now;
+                        fprintf(stderr, "[MOUSETEST] t=%lu pitch %d yaw %d\n", (unsigned long)t, r[0], r[1]);
+                    }
+                } __except (1) { }
+            }
         }
     }
-    if (direct && pad == 0 && client && mkb_take_mouse(&dx, &dy)) {
+    if (direct == 1 && pad == 0 && client && mkb_take_mouse(&dx, &dy)) {
         uint32_t engine = *(const uint32_t *)(mem + client + 0x2C);
         uint32_t save_eax = g_eax, save_ecx = g_ecx;
         if (engine) {

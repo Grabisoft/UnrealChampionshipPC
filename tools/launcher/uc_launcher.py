@@ -36,6 +36,7 @@ RELEASE = os.path.basename(ROOT) == "files" and os.path.isdir(os.path.join(ROOT,
 RUNTIME = os.path.join(ROOT, "runtime")
 LAUNCHER_EXE = os.path.join(os.path.dirname(ROOT), "Unreal Championship.exe")
 ICON = os.path.join(ROOT, "build", "icon.ico")
+CUSTOM_ICON = os.path.join(ROOT, "custom", "icon.ico")   # optional, the player's own (not in git)
 SETUP_LOG = os.path.join(ROOT, "build", "setup_log.txt")
 MANUAL_DIR = os.path.join(ROOT, "build", "manual")           # made from the player's own PDF
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -109,10 +110,10 @@ VIDEO = [
 ]
 CONTROLS = [
     ("launcher", "mkb", "Mouse + keyboard", [("1", "On"), ("0", "Off")], "1",
-     "Mouse aims, left click fires, right click alt-fire, WASD moves, Space jumps, wheel changes weapon. F9 frees the mouse."),
+     "Mouse aims directly, as in a PC game. Left click fires, right click alt-fire, WASD moves (double tap to dodge), Space jumps, wheel changes weapon. F9 frees the mouse."),
     ("launcher", "mouse_sens", "Mouse sensitivity", [(f"{v:.2f}", f"{v:g}x") for v in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
                                                                     1.1, 1.2, 1.3, 1.4, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0)],
-     "1.00", "How far the view turns per mouse movement."),
+     "1.00", "How far the view turns per mouse movement. 1x: a full turn takes about 26 cm of mouse travel at 800 dpi (13 cm at 1600 dpi). Slower when zoomed in."),
     ("launcher", "mouse_invert", "Invert mouse Y", [("0", "Off"), ("1", "On")], "0",
      "Moving the mouse forward looks down instead of up."),
     ("launcher", "pad", "Controllers", [("1", "Auto"), ("2", "All (Xbox + PlayStation)"), ("0", "Xbox only")], "1",
@@ -444,14 +445,19 @@ def build_release(log, step, cancelled):
             raise RuntimeError("Translating the game failed:\n" + "".join(said)[-1500:])
         with open(os.path.join(ROOT, "build", "translated.ok"), "w") as f:
             f.write("ok")
-    log("Compiling the game on this PC (5 to 30 minutes, depending on the processor)...")
-    build_clang.build(clang, os.path.dirname(EXE), lambda d, t, n: step("compile", d / t), cancelled=cancelled)
-    log("Making the launcher...")
+    # The icon: the player's own one in custom\icon.ico if there is one (never shipped), else the disc's.
     try:
-        xbe_icon.make_icon(os.path.join(ASSETS, "default.xbe"), ICON)
+        if os.path.exists(CUSTOM_ICON):
+            shutil.copyfile(CUSTOM_ICON, ICON)
+        else:
+            xbe_icon.make_icon(os.path.join(ASSETS, "default.xbe"), ICON)
     except (ValueError, OSError) as e:
         log(f"(no icon from the disc: {e})")
-    build_clang.build_stub(clang, LAUNCHER_EXE, ICON if os.path.exists(ICON) else None)
+    icon = ICON if os.path.exists(ICON) else None
+    log("Compiling the game on this PC (5 to 30 minutes, depending on the processor)...")
+    build_clang.build(clang, os.path.dirname(EXE), lambda d, t, n: step("compile", d / t), cancelled=cancelled, ico=icon)
+    log("Making the launcher...")
+    build_clang.build_stub(clang, LAUNCHER_EXE, icon)
     shutil.rmtree(os.path.join(ROOT, "build", "game", "obj"), ignore_errors=True)
 
 
@@ -689,11 +695,13 @@ class Launcher(tk.Tk):
             self.after(1500, lambda: self.start_setup(self.test_iso))
 
     def set_icon(self):
-        if os.path.exists(ICON):
-            try:
-                self.iconbitmap(ICON)
-            except tk.TclError:
-                pass
+        for ico in (CUSTOM_ICON, ICON):
+            if os.path.exists(ico):
+                try:
+                    self.iconbitmap(default=ico)
+                    return
+                except tk.TclError:
+                    pass
 
     TABS = ("Video", "Controls", "Keys", "Pads", "Game", "Manual")
 
@@ -1554,8 +1562,8 @@ class Launcher(tk.Tk):
 
             "RECOMP_MKB": g("mkb", "1"),
             "RECOMP_UC_KEYS": uc_keys_env(self.s.keys()) if g("mkb", "1") == "1" else "",
-            # UC1's stick bindings have DeadZone=0.4: the mouse's smallest
-            # deflection must clear it or slow aiming is lost.
+            # The mouse turns the view directly (src/recomp_manual.c, uc_mouse_rotate);
+            # the stick emulation's dead-zone floor only matters with RECOMP_UC_MOUSE_MODE=stick.
             "RECOMP_MKB_DZ": "0.42",
             "RECOMP_UC_MOUSE_SENS": g("mouse_sens", "1.00"),
             "RECOMP_UC_MOUSE_INVERT": g("mouse_invert", "0"),

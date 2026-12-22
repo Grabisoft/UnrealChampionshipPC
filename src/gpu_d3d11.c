@@ -4021,6 +4021,20 @@ static int blit_init(HWND hwnd)
     int ok;
 
     s_hwnd = hwnd;
+    {
+        /* The exe's own icon (resource 1, linked in when the build is given one) on the
+         * title bar and the taskbar; the window's class has none. Posted: the window
+         * belongs to another thread. */
+        HINSTANCE me = GetModuleHandleW(NULL);
+        HICON ic_big = (HICON)LoadImageW(me, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                      GetSystemMetrics(SM_CYICON), 0);
+        HICON ic_small = (HICON)LoadImageW(me, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                        GetSystemMetrics(SM_CYSMICON), 0);
+        if (ic_big)
+            PostMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)ic_big);
+        if (ic_small)
+            PostMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)ic_small);
+    }
     client_size(&s_bw, &s_bh);
     refresh_read(hwnd);
     hr = ID3D11Device_QueryInterface(s_dev, &IID_IDXGIDevice1, (void **)&dd);

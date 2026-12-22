@@ -56,8 +56,21 @@ def sources():
     return out
 
 
-def build(clang, out, progress=print, jobs=None, cancelled=lambda: False):
-    """Compile and link; returns the exe's path. progress(done, total, name)."""
+def icon_object(clang, ico, work, name="icon"):
+    """An .ico as a resource object (icon 1) to link into an exe."""
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    if Path(ico).resolve() != (work / f"{name}.ico").resolve():
+        (work / f"{name}.ico").write_bytes(Path(ico).read_bytes())
+    (work / f"{name}.rc").write_text(f'1 ICON "{name}.ico"\n')
+    run([Path(clang) / "bin" / "llvm-windres.exe", "--no-preprocess", "--target=pe-x86-64", "-O", "coff", "-o", f"{name}.o",
+         f"{name}.rc"], cwd=work)
+    return work / f"{name}.o"
+
+
+def build(clang, out, progress=print, jobs=None, cancelled=lambda: False, ico=None):
+    """Compile and link; returns the exe's path. progress(done, total, name). With ico: the exe's
+    icon, which the game window also shows."""
     out = Path(out)
     obj = out / "obj"
     obj.mkdir(parents=True, exist_ok=True)
@@ -113,7 +126,10 @@ def build(clang, out, progress=print, jobs=None, cancelled=lambda: False):
     lib.unlink(missing_ok=True)
     rsp.write_text("\n".join(quoted[own:]), encoding="utf-8")
     run([Path(clang) / "bin" / "llvm-ar.exe", "qcs", lib, f"@{rsp}"], what="joining the toolkit")
-    rsp.write_text("\n".join([*quoted[:own], '"' + str(lib).replace("\\", "/") + '"']), encoding="utf-8")
+    res = []
+    if ico and Path(ico).exists():
+        res = ['"' + str(icon_object(clang, ico, obj, "game_icon")).replace("\\", "/") + '"']
+    rsp.write_text("\n".join([*quoted[:own], *res, '"' + str(lib).replace("\\", "/") + '"']), encoding="utf-8")
     run([cc, "--target=x86_64-w64-mingw32", "-mwindows", "-Wl,--stack,67108864", f"-Wl,-Map,{obj / 'uc_recomp.map'}", "-o", exe,
          f"@{rsp}", *(f"-l{x}" for x in LINK)], what="linking the game")
     return exe
@@ -123,14 +139,7 @@ def build_stub(clang, exe, ico=None, work=None):
     """The small exe that opens the launcher, with an icon if there is one."""
     binaries, work = Path(clang) / "bin", Path(work or ROOT / "build")
     work.mkdir(parents=True, exist_ok=True)
-    extra = []
-    if ico:
-        rc, res = work / "icon.rc", work / "icon.o"
-        rc.write_text('1 ICON "icon.ico"\n')
-        if Path(ico).resolve() != (work / "icon.ico").resolve():
-            (work / "icon.ico").write_bytes(Path(ico).read_bytes())
-        run([binaries / "llvm-windres.exe", "--no-preprocess", "--target=pe-x86-64", "-O", "coff", "-o", "icon.o", "icon.rc"], cwd=work)
-        extra = [res]
+    extra = [icon_object(clang, ico, work)] if ico else []
     run([binaries / "clang.exe", "--target=x86_64-w64-mingw32", "-O2", "-s", "-municode", "-mwindows", "-o", exe,
          ROOT / "tools/setup/stub.c", *extra])
 
@@ -140,9 +149,10 @@ def main():
     ap.add_argument("--clang", default=str(ROOT / "runtime" / "llvm-mingw"))
     ap.add_argument("--out", default=str(ROOT / "build" / "game"))
     ap.add_argument("--jobs", type=int)
+    ap.add_argument("--icon", help="an .ico for the exe and the game window")
     a = ap.parse_args()
     try:
-        exe = build(a.clang, a.out, lambda d, t, n: print(f"[{d}/{t}] {n}", flush=True), a.jobs)
+        exe = build(a.clang, a.out, lambda d, t, n: print(f"[{d}/{t}] {n}", flush=True), a.jobs, ico=a.icon)
     except BuildError as e:
         sys.exit(str(e))
     print(exe)

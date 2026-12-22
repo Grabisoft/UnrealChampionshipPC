@@ -9,7 +9,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 
 ## Quick start
 
-1. Download **[UnrealChampionshipPC-1.0.3.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+1. Download **[UnrealChampionshipPC-1.0.4.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
 2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
 3. When it finishes, play with **Unreal Championship.exe**.
 
@@ -20,7 +20,8 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 - **Picture:** window or borderless fullscreen, supersampling from 1x to 6x, 16x anisotropic filtering,
   VSync, frame rate cap, 4:3 or 16:9 with a wider view and the HUD in its original proportions.
 - **Retro filters:** scanlines, or a full CRT look (curved tube, phosphor mask, vignette).
-- **Mouse and keyboard:** real mouse aim, with sensitivity and inverted Y; weapons on the number keys and
+- **Mouse and keyboard:** direct mouse aim like a PC shooter (no stick emulation; slower when zoomed in),
+  with sensitivity and inverted Y; double-tap W A S D to dodge; weapons on the number keys and
   the wheel, and every action on the key you choose.
 - **Controllers:** Xbox and PlayStation 4/5, by USB or Bluetooth, detected on their own; every player's buttons can
   be changed in the launcher (*Pads* tab), with inverted look, swapped sticks and vibration on or off.
@@ -52,7 +53,7 @@ Please do not ask for disc images here.
 
 ## Install
 
-1. Download `UnrealChampionshipPC-1.0.3.zip` from [Releases](../../releases).
+1. Download `UnrealChampionshipPC-1.0.4.zip` from [Releases](../../releases).
 2. Extract the **whole** zip to a folder of its own (not `Program Files`).
 3. Run **`Setup.exe`** and choose your disc image.
 4. Wait: it copies the game's files, translates the game and compiles it on your PC. This takes from 10 to
@@ -72,7 +73,7 @@ To uninstall, delete the folder. Saves and settings are in `%LOCALAPPDATA%\xboxr
 
 | Action | Mouse and keyboard |
 |---|---|
-| Move | W A S D |
+| Move / dodge | W A S D / double tap |
 | Aim | Mouse |
 | Fire / alternate fire | Left / right click |
 | Jump | Space |

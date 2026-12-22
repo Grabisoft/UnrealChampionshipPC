@@ -16,3 +16,5 @@ test_log*.txt
 
 # Made on this PC with the icon from the player's disc: not shared.
 /Unreal Championship.exe
+# The player's own icon (custom\icon.ico, e.g. from a PC game they own): never shared.
+/custom/

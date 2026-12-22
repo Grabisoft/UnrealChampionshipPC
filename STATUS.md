@@ -677,3 +677,50 @@ Next ideas: 4-player frame rate (fixed-function vertex work to the GPU); launche
   every ~5 s (Pillow frames masked by the text, segoeuiz.ttf; the plain label stays if the font is missing).
 - Tests: Game(fresh_appdata=True) gives a run its own empty save disk under build/test_appdata_runs (nothing is
   deleted; a removal of test profiles was refused by the safety check, so runs no longer need one).
+- Checks before publishing: all 29 maps (tools/test_maps.py) load and play at 60 fps with no crash; two 2-minute
+  matches with bots (no silences, no stuck pads); clang build clean; clean install from the zip, then the installed
+  game with 4 players at 4x. 4-player frame rate depends on what else runs: with the owner's xash3d (Half-Life
+  engine) processes busy, 40-55 fps; with them closed, 59.4-60. A higher walker priority was tried (RECOMP_WALKER_
+  PRIORITY) and did not help: removed. Remaining wait with 4 views: the title spins on each D3D kickoff
+  (sub_002D2020, 0x100410 bit 16) until the walker acks it (every 256 words or between passes).
+- Published as v1.0.3 (public commit 9da7395; zip 95 MB, SHA-256
+  2a79ac78ffc5095a6c350bd1ebcafc7a52a0cd23523fced83448c3061b8ee8b4, downloaded back and checked).
+
+## 2026-12-22 (22): 1.0.4 — direct mouse aim, WASD dodge, the sound skipping on DM-Antalus
+
+A player of 1.0.3 wrote: "mouse and keyboard controls need much more fine tuning and there is audio bugs on antalus
+skipping". An independent audit (Fable 5.2 subagent, read-only) was run beside the work; most of its points are in.
+
+Sound (reproduced with the game limited to some cpus: scratchpad slowsnd.py, SetProcessAffinityMask on the test
+process, children inherit it; RECOMP_AUDIO_HOST=1 counts the silence the device really played, which the WAV tap
+cannot show):
+- 4 logical cpus (a 2-core / 4-thread PC), DM-Antalus, 60 s with bots: 1.0.3 lost 29 s of sound in 73 s (940 device
+  underruns) at 32 fps. Cause: the guest-core reservation (kernel_thread.c guest_core_reserve) kept every other
+  thread (GPU executor, D3D, APU frame thread, XAudio2, input) off the guest's whole physical core, so on such a PC
+  they shared one core. Now the core is reserved only when 6 or more logical cpus are left for the rest
+  ("[KERNEL] guest core shared: ..." in the log). That alone: 0.2 s lost, 59.4 fps.
+- apu_core.c: the APU frame thread registers with MMCSS ("Pro Audio"; time-critical if avrt is missing;
+  RECOMP_APU_PRIORITY=0 off). apu_xaudio2.c: 6 device buffers instead of 4 (64 ms max queued, pacing 1536..3072).
+  Final, 4 cpus: 12 ms lost in 77 s (one blip), 60.0 fps flat. 2 cpus: 2.5 s instead of 22.6 s. All 16: 0, 60 fps.
+- kernel_file.c: XACT opens its streaming banks unbuffered (FILE_NO_INTERMEDIATE_BUFFERING); every packet was a
+  physical read on the game thread (a seek on a hard disk). Read-only opens now use the Windows cache with
+  read-ahead (RECOMP_FILE_UNBUFFERED=1: the old way). Not measurable on this NVMe PC; from the audit.
+
+Mouse (src/recomp_manual.c uc_mouse_rotate, default with mouse + keys; RECOMP_UC_MOUSE_MODE=stick|engine for the
+old paths): the mouse no longer pretends to be the right stick (dead-zone floor, console turn-rate cap, exponential
+curve, 40 ms hold). Its counts go straight into the PlayerController's Rotation before the controller ticks;
+xPlayer.UpdateRotation starts from it. Offsets are looked up by name in the script's own properties (UField
+SuperField +0x2C, Next +0x30, UStruct Children +0x40, UProperty Offset +0x4C; Rotation 0x1E4, PitchUp/DownLimit
+0x430/0x434, DesiredFOV/DefaultFOV 0x494/0x498, Level 0xBC, LevelInfo.Pauser). 1.0 = 8 units (0.044 deg) a count;
+slower in proportion when zoomed (sniper scope); still while paused; pitch clamped like the script's LimitPitch; the
+look bools bLookUpStairs / bSnapToLevel / bCenterView (one dword at 0x788, UBoolProperty masks 1, 2, 0x20) are
+cleared so nothing pulls the view level. Checked in a match with RECOMP_UC_MOUSETEST=1 (fake counts from 25 s):
+turns both ways, up, down, stays put.
+
+Keyboard (tools/xboxrecomp/src/input/mkb_input.c):
+- W A S D are the d-pad, not the left stick: the script dodges on a double tap only past InputMax, which only the
+  d-pad (Joy9-12, Speed 2) gives. Checked with vpad: d-pad double tap, pawn speed 594 (dodge); stick full 396.
+- keyboard.c (the emulator-style layer, still on for menus: X = B back, Z = A) leaves W A S D, 1, 3, I J K L and
+  Ctrl alone when mouse + keys is on: Ctrl was the right-stick click = CenterView, which pinned the view level.
+- Short key taps are latched, so a press and release inside one frame still reaches the game (weapon keys).
+- Launcher: help texts for direct aim, the dodge, the sensitivity scale.
