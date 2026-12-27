@@ -18,3 +18,5 @@ test_log*.txt
 /Unreal Championship.exe
 # The player's own icon (custom\icon.ico, e.g. from a PC game they own): never shared.
 /custom/
+# The pages of the manual, if the player keeps them here.
+/manual/

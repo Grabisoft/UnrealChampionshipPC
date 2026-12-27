@@ -9,7 +9,7 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 
 ## Quick start
 
-1. Download **[UnrealChampionshipPC-1.0.4.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
+1. Download **[UnrealChampionshipPC-1.0.5.zip](https://github.com/Grabisoft/UnrealChampionshipPC/releases/latest)** and extract it.
 2. Run **Setup.exe** and choose your Unreal Championship disc image (`.iso`).
 3. When it finishes, play with **Unreal Championship.exe**.
 
@@ -31,8 +31,8 @@ program, with a Direct3D 11 renderer, PC controls and a settings launcher around
 - **Single player and bots** on all 29 maps of the disc.
 - **LAN play (System Link)** *(experimental)*: matches between PCs of the same network.
 - **Settings in game** with **F1**.
-- **Manual viewer** in the launcher: give it your copy's manual as a PDF and read it page by page, sharp, with
-  zoom (arrow keys turn the pages). The manual is not included.
+- **Manual viewer** in the launcher: give it your copy's manual as a PDF, or a folder with its pages as images
+  (`p01.jpg`, `p02.jpg` ...), and read it page by page, sharp, with zoom (arrow keys turn the pages). The manual is not included.
 
 ## What you need
 
@@ -53,7 +53,7 @@ Please do not ask for disc images here.
 
 ## Install
 
-1. Download `UnrealChampionshipPC-1.0.4.zip` from [Releases](../../releases).
+1. Download `UnrealChampionshipPC-1.0.5.zip` from [Releases](../../releases).
 2. Extract the **whole** zip to a folder of its own (not `Program Files`).
 3. Run **`Setup.exe`** and choose your disc image.
 4. Wait: it copies the game's files, translates the game and compiles it on your PC. This takes from 10 to
@@ -94,7 +94,7 @@ Controllers use the buttons of the Xbox original.
 
 The launcher works with a controller too: **LB / RB** change tab, the **D-pad** or left stick moves through the
 options and changes them, **A** selects, **X** saves, **Y** resets, **START** plays. In the **MANUAL** tab the D-pad
-turns the pages, the triggers or right stick zoom, the left stick moves the page and **B** goes back. The keys of the actions can be changed in the
+turns the pages, the triggers or right stick zoom, the left stick moves the page, **X** changes the manual and **B** goes back. The keys of the actions can be changed in the
 launcher's **Keys** tab (click an action, press its key), and the mouse sensitivity in **Controls**.
 Unreal Championship has no crouch: its characters cannot crouch on the Xbox either.
 

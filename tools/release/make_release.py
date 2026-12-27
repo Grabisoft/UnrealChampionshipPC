@@ -30,9 +30,9 @@ LLVM_BIN = ("clang.exe", "clang-22.exe", "ld.lld.exe", "llvm-ar.exe", "llvm-wind
             "libc++.dll", "libunwind.dll", "libffi-8.dll", "zlib1.dll", "libwinpthread-1.dll", "x86_64-w64-windows-gnu.cfg",
             "x86_64-w64-mingw32.cfg", "mingw32-common.cfg", "x86_64-pc-windows-gnu.cfg")
 # The sources that go in: everything git tracks here, less the test and release tools.
-SKIP = ("STATUS.md", "HANDOFF.md", "CLAUDE.md", "Launcher.cmd", "Play.cmd", "tools/drive.ps1", "tools/play.ps1", "tools/watch.ps1", "tools/vpad.py",
+SKIP = ("STATUS.md", "HANDOFF.md", "PENDIENTES.md", "CLAUDE.md", "Launcher.cmd", "Play.cmd", "tools/drive.ps1", "tools/play.ps1", "tools/watch.ps1", "tools/vpad.py",
         "tools/lan2.py", "tools/stacks.py", "tools/ramdump.py", "tools/xemu_ref.py", "tools/view_shift.py", "tools/xbe_info.py",
-        "tools/test_", "tools/make_pages.py", "tools/make_backup.py", "tools/release/", "scripts/patch_relaunch.py", "patches/", ".git")
+        "tools/test_", "tools/make_pages.py", "tools/make_backup.py", "tools/release/", "scripts/patch_relaunch.py", "scripts/exe_icon.py", "patches/", ".git")
 TOOLKIT = ("src", "include", "templates", "LICENSES", "LICENSE", "NOTICE", "CONTRIBUTORS.md", "README.md", "CMakeLists.txt", "cmake",
            "tools/__init__.py", "tools/xbe_parser", "tools/disasm", "tools/func_id", "tools/abi_analysis", "tools/recomp")
 GAME_EXT = {".iso", ".xiso", ".xbe", ".xbx", ".xwb", ".xsb", ".wmv", ".umx", ".utx", ".uax", ".usx", ".ukx", ".unr", ".u", ".ka",

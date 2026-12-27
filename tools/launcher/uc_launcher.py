@@ -45,6 +45,7 @@ CHILD = []                                          # the translation's process,
 APPDATA = os.path.join(os.environ.get("LOCALAPPDATA", ROOT), "xboxrecomp")
 VIDEO_INI = os.path.join(APPDATA, "uc_video.ini")
 LAUNCH_INI = os.path.join(APPDATA, "uc_launcher.ini")
+MANUAL_REF = os.path.join(APPDATA, "uc_manual.txt")          # the folder of page images the player chose (UTF-8)
 
 MOUSE_BINDS = {
     "MouseX": "Axis aBaseX SpeedBase=32768.0 DeadZone=0.0",
@@ -501,20 +502,58 @@ def draw_argentina(cv, x, y, w, h):
     cv.create_rectangle(x, y, x + w, y + h, outline="#8a9099")
 
 
+PAGE_NAME = re.compile(r"(?:p|pag|page|pagina|manual)?[ ._-]*(\d{1,4})\.(?:jpe?g|png|bmp|webp)", re.I)
+
+
+def page_files(folder):
+    """The page images of a folder (p01.jpg, p02.jpg ..., also "page 1.png" or "1.jpg"), by number."""
+    found = {}
+    try:
+        for name in sorted(os.listdir(folder)):
+            m = PAGE_NAME.fullmatch(name)
+            if m:
+                found.setdefault(int(m.group(1)), os.path.join(folder, name))
+    except OSError:
+        pass
+    return [found[n] for n in sorted(found)]
+
+
+def manual_files():
+    """The manual's pages: the chosen folder's images, else the ones made from the PDF, else a folder called
+    "manual" next to the launcher. [] when there is none."""
+    try:
+        with open(MANUAL_REF, encoding="utf-8") as f:
+            files = page_files(f.read().strip())
+        if files:
+            return files
+    except OSError:
+        pass
+    if os.path.exists(os.path.join(MANUAL_DIR, "pages.txt")):       # written last: the pages are complete
+        files = page_files(MANUAL_DIR)
+        if files:
+            return files
+    return page_files(os.path.join(os.path.dirname(ROOT) if RELEASE else ROOT, "manual"))
+
+
 class ManualView(tk.Frame):
     """The manual inside the launcher, one page at a time as large as the window allows. Keyboard: Left/Right
     (also Page Up/Down, Space) turn the page, Home/End go to the covers, +/- zoom, 0 fits. Mouse: wheel zooms
     where it points, a double click zooms in or fits, dragging moves the page. Pad: see Launcher.on_pad."""
     BG = "#1a1b1e"
 
-    def __init__(self, master, folder, n):
+    def __init__(self, master, files, change):
         from PIL import Image
         super().__init__(master, bg=self.BG)
-        self.Image, self.folder, self.n = Image, folder, n
+        self.Image, self.files, self.n = Image, files, len(files)
         self.cv = tk.Canvas(self, bg=self.BG, highlightthickness=0, cursor="fleur")
         self.cv.pack(fill="both", expand=True)
-        self.bar = tk.Label(self, bg=self.BG, fg="#d0d3d8", font=FONT_SMALL, anchor="w", padx=10)
-        self.bar.pack(fill="x", pady=(2, 4))
+        foot = tk.Frame(self, bg=self.BG)
+        foot.pack(side="bottom", fill="x", pady=(2, 4), before=self.cv)
+        other = tk.Label(foot, text="Change manual (X)", bg=self.BG, fg=GOLD_HI, font=FONT_SMALL, padx=10, cursor="hand2")
+        other.pack(side="right")
+        other.bind("<Button-1>", lambda e: change())
+        self.bar = tk.Label(foot, bg=self.BG, fg="#d0d3d8", font=FONT_SMALL, anchor="w", padx=10)
+        self.bar.pack(side="left")
         self.page, self.zoom, self.cx, self.cy, self.img, self.tkimg, self.drag = 0, 1.0, 0.5, 0.5, None, None, None
         self.cv.bind("<MouseWheel>", lambda e: self.zoom_by(1.2 if e.delta > 0 else 1 / 1.2, e.x, e.y))
         self.cv.bind("<Double-Button-1>", lambda e: self.toggle_zoom(e.x, e.y))
@@ -524,8 +563,16 @@ class ManualView(tk.Frame):
         self.load()
 
     def load(self):
-        self.img = self.Image.open(os.path.join(self.folder, f"p{self.page + 1:02d}.jpg"))
-        self.img.load()
+        path = self.files[self.page]
+        try:
+            from PIL import ImageOps
+            with self.Image.open(path) as f:
+                self.img = ImageOps.exif_transpose(f).convert("RGB")
+        except Exception:  # noqa: BLE001  (a damaged or missing page: say so, the others still open)
+            from PIL import ImageDraw
+            self.img = self.Image.new("RGB", (660, 1040), "#33353a")
+            ImageDraw.Draw(self.img).text((330, 520), f"{os.path.basename(path)}\ncould not be opened", fill="#d0d3d8",
+                                          font_size=30, anchor="mm", align="center")
         self.fit()
 
     def go(self, d):
@@ -658,7 +705,6 @@ class Launcher(tk.Tk):
         self.configure(bg=BG)
         # UC_LAUNCHER_TEST=<disc image>: an automated check, off the screen, that sets up from that image.
         self.test_iso = os.environ.get("UC_LAUNCHER_TEST")
-        self.geometry("940x690" + ("-4000+0" if self.test_iso else "+120+10"))
         self.resizable(False, False)
         self.working = self.closing = False
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -672,6 +718,12 @@ class Launcher(tk.Tk):
         self.help = tk.StringVar(value="")
         self.q = queue.Queue()
         self._build_header()
+        # As wide as the title and the tabs need (they depend on the font and its scale): a fixed width cut the
+        # last tab when "Pads" was added.
+        self.update_idletasks()
+        width = max(940, self.header.winfo_reqwidth() + 2 * 28)
+        self.LIST_W = width - 2 * 28            # the option lists reach both margins
+        self.geometry(f"{width}x690" + ("-4000+0" if self.test_iso else "+120+10"))
         self._build_footer()
         self.body = tk.Frame(self, bg=BG)
         self.body.pack(fill="both", expand=True, padx=28, pady=(0, 6))
@@ -727,7 +779,7 @@ class Launcher(tk.Tk):
 
     # header with title + tabs
     def _build_header(self):
-        top = tk.Frame(self, bg=BG)
+        top = self.header = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=28, pady=(14, 4))
         tk.Label(top, text="▶", fg=GOLD, bg=BG, font=("Segoe UI", 30, "bold")).pack(side="left")
         title = tk.Label(top, text="UNREAL CHAMPIONSHIP", fg=TEXT, bg=BG, font=FONT_BIG, cursor="hand2")
@@ -812,35 +864,79 @@ class Launcher(tk.Tk):
         self.after(self.SHINE_MS if k else self.SHINE_EVERY, self._shine_step, k)
 
     # ---- the manual ------------------------------------------------------------
-    def manual_body(self):
-        pages = os.path.join(MANUAL_DIR, "pages.txt")
-        if os.path.exists(pages):
-            self.manual = ManualView(self.body, MANUAL_DIR, int(open(pages).read().strip() or 0))
+    def manual_body(self, choose=False):
+        files = [] if choose else manual_files()
+        if files:
+            self.manual = ManualView(self.body, files, self.change_manual)
             self.manual.pack(fill="both", expand=True)
             return
         box = tk.Frame(self.body, bg=BG)
         box.pack(fill="both", expand=True, pady=40)
-        tk.Label(box, fg=TEXT, bg=BG, font=("Segoe UI", 12), justify="left", wraplength=820,
-                 text="The game's manual does not come with this project.\n\nIf you have it as a PDF (the scan of your "
-                      "copy's booklet), choose it here: it is made into sharp single pages, once, and stays on this "
-                      "PC.").pack(anchor="w")
-        self.btn_pdf = self._button(box, "Choose the manual (PDF)...  (A)", self.pick_manual, primary=True)
-        self.btn_pdf.pack(anchor="w", pady=20)
+        tk.Label(box, fg=TEXT, bg=BG, font=("Segoe UI", 12), justify="left", wraplength=self.LIST_W - 64,
+                 text="The game's manual does not come with this project. If you have it, choose it here, once:\n\n"
+                      "\u2022  A PDF (the scan of your copy's booklet): it is made into sharp single pages, which stay "
+                      "on this PC.\n"
+                      "\u2022  A folder with the pages as images: p01.jpg, p02.jpg, p03.jpg ... They are shown from "
+                      "there, so keep the folder.").pack(anchor="w")
+        row = tk.Frame(box, bg=BG)
+        row.pack(anchor="w", pady=20)
+        self.btn_pdf = self._button(row, "Choose the manual (PDF)...  (A)", self.pick_manual, primary=True)
+        self.btn_pdf.pack(side="left")
+        self._button(row, "Choose the folder of pages...  (X)", self.pick_manual_folder, primary=True).pack(
+            side="left", padx=16)
+
+    def change_manual(self):
+        """The choice again, with a manual already open."""
+        self.manual = None
+        self.clear_body()
+        self.manual_body(choose=True)
+
+    manual_busy = False
 
     def pick_manual(self):
+        if self.manual_busy:
+            return
         path = filedialog.askopenfilename(title="Unreal Championship manual (PDF)", filetypes=[("PDF", "*.pdf")])
         if not path:
             return
+        self.manual_busy = True
         self.btn_pdf.configure(text="Preparing the manual...")
 
         def work():
+            import shutil
+            new = MANUAL_DIR + ".new"           # the manual in use stays whole until this one is
             try:
                 import manual
-                manual.convert(path, MANUAL_DIR, lambda d, t: self.q.put(("manual_progress", d * 100 // t)))
+                shutil.rmtree(new, ignore_errors=True)
+                manual.convert(path, new, lambda d, t: self.q.put(("manual_progress", d * 100 // t)))
+                if os.path.isdir(MANUAL_DIR):
+                    shutil.rmtree(MANUAL_DIR)
+                os.rename(new, MANUAL_DIR)
+                if os.path.exists(MANUAL_REF):
+                    os.remove(MANUAL_REF)
                 self.q.put(("manual", None))
             except Exception as e:  # noqa: BLE001
                 self.q.put(("manual_error", f"That PDF could not be read as a manual:\n\n{e}"))
         threading.Thread(target=work, daemon=True).start()
+
+    def pick_manual_folder(self):
+        if self.manual_busy:
+            return
+        folder = filedialog.askdirectory(title="The folder with the manual's pages (p01.jpg, p02.jpg ...)", mustexist=True)
+        if folder:
+            self.set_manual_folder(folder)
+
+    def set_manual_folder(self, folder):
+        if not page_files(folder) and page_files(os.path.join(folder, "manual")):
+            folder = os.path.join(folder, "manual")         # the folder above it was chosen
+        if not page_files(folder):
+            messagebox.showerror("Manual", "There are no page images in that folder.\n\nThey must be called p01.jpg, "
+                                           "p02.jpg, p03.jpg ... (.png works too).")
+            return
+        os.makedirs(APPDATA, exist_ok=True)
+        with open(MANUAL_REF, "w", encoding="utf-8") as f:
+            f.write(os.path.abspath(folder))
+        self.show_tab("Manual")
 
     def credits(self):
         """A small credits window: click the title to open it, anywhere or Esc to close."""
@@ -886,7 +982,7 @@ class Launcher(tk.Tk):
         box.pack_propagate(False)
         self.footer_box = box
         tk.Label(box, textvariable=self.help, fg=TEXT, bg=PANEL, font=FONT_SMALL, anchor="nw", justify="left",
-                 wraplength=850, padx=14, pady=8).pack(fill="both", expand=True)
+                 wraplength=self.LIST_W - 34, padx=14, pady=8).pack(fill="both", expand=True)
         self.footer = bar
         self.btn_reset = self._button(bar, "Reset to defaults", self.reset)
         self.btn_reset.pack(side="left")
@@ -922,6 +1018,7 @@ class Launcher(tk.Tk):
             self.manual_body()
             return
         self.show_footer(True, True)
+        self.help.set("")                       # not the last tab's text
         tk.Label(self.body, text=name, fg=TEXT, bg=PANEL, font=("Segoe UI", 14, "bold"),
                  padx=14, pady=4).pack(anchor="w", pady=(0, 8))
         if name == "Keys":
@@ -1358,8 +1455,12 @@ class Launcher(tk.Tk):
                 m.pan(0, -60 if b == "up" else 60)
             elif m and b == "a":
                 m.toggle_zoom()
-            elif not m and b == "a" and getattr(self, "btn_pdf", None):
+            elif m and b == "x":
+                self.change_manual()
+            elif not m and b == "a":
                 self.pick_manual()
+            elif not m and b == "x":
+                self.pick_manual_folder()
             return
         if b == "b" and self.nav:
             self.nav["act"](self.nav["rows"][max(0, self.nav["focus"])], "b")
@@ -1409,7 +1510,7 @@ class Launcher(tk.Tk):
         else:
             text += ("\n\nFrom the source code it needs Git, Python 3.12 and Visual Studio 2022 (C++ workload), "
                      "and the first build takes up to an hour.")
-        tk.Label(self.body, fg=TEXT, bg=BG, font=("Segoe UI", 11), justify="left", wraplength=870, anchor="w",
+        tk.Label(self.body, fg=TEXT, bg=BG, font=("Segoe UI", 11), justify="left", wraplength=self.LIST_W - 14, anchor="w",
                  text=text).pack(anchor="w", pady=(6, 10))
         self.btn_iso = self._button(self.body, "Choose disc image...", self.pick_iso, primary=True)
         self.btn_iso.pack(anchor="w", pady=(0, 10))
@@ -1504,10 +1605,12 @@ class Launcher(tk.Tk):
                     if self.tab == "Manual" and getattr(self, "btn_pdf", None) and self.btn_pdf.winfo_exists():
                         self.btn_pdf.configure(text=f"Preparing the manual...  {msg}%")
                 elif kind == "manual_error":
+                    self.manual_busy = False
                     messagebox.showerror("Manual", msg)
                     if self.tab == "Manual":
                         self.show_tab("Manual")
                 elif kind == "manual":
+                    self.manual_busy = False
                     if self.tab == "Manual":
                         self.show_tab("Manual")
                 elif kind == "bar":

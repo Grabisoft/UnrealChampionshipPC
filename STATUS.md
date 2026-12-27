@@ -739,3 +739,16 @@ Setup.exe, the launcher (window and exe) and the game (exe and window) use it; t
 first if a player puts one there, and the disc's own icon only when the logo is missing. Clean install checked: the
 three exes carry it (16/32/48/256 identical) and the game window shows it. Published inside the same v1.0.4 (the zip
 asset replaced, SHA-256 4797f5dfec8ea661d10b9d7bf938408f8b52959cc8966f724fdb6ebe33b156bb).
+
+## 2026-12-26 (24): 1.0.5 - the launcher's MANUAL tab, whole and with page images
+
+- The last tab, MANUAL, was cut: the title and the tabs need 961 px and the fixed 940 px window left them 884, since
+  "Pads" joined the row in 1.0.3. The window is now as wide as the header asks for; the option lists and the text follow
+  that width. Checked on the six tabs and the setup screen at font scales 1.33, 1.6 and 2.0.
+- Changing tab clears the help box (Video, Controls and Game kept the text of Keys or Pads).
+- The manual can also be a folder of page images (p01.jpg, p02.jpg ...; "page 1.png" and "1.jpg" work too): the chosen
+  folder is remembered in %LOCALAPPDATA%\xboxrecomp\uc_manual.txt and read in place. A folder called "manual" next to the
+  launcher is used by itself. "Change manual (X)" in the viewer chooses another one.
+- A page that cannot be opened shows its name instead of stopping the viewer; a PDF that cannot be read leaves the
+  manual in use as it was.
+- The game itself is the same as in 1.0.4.
